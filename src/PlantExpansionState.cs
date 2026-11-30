@@ -55,6 +55,9 @@ internal sealed class PlantAlbumEntry
     internal readonly PlantSpecies Species;
     internal readonly DateTime? PlantedAt, MaturedAt;
     internal string Nickname;
+    internal string Reflection = "";
+    internal bool PineCard;
+    internal bool IsExample { get { return Id == "example"; } }
 
     internal PlantAlbumEntry(string id, PlantSpecies species, DateTime? planted, DateTime? matured, string name = "")
     {
@@ -69,6 +72,7 @@ internal sealed class PlantAlbumEntry
 
     public override string ToString()
     {
+        if (IsExample) return "示例 · " + Species.Name;
         var label = Nickname.Length == 0 ? Species.Name : Nickname + " · " + Species.Name;
         return label + (MaturedAt.HasValue ? " · " + MaturedAt.Value.ToLocalTime().ToString("yyyy.MM.dd") : " · 旧存档");
     }
@@ -186,29 +190,35 @@ internal sealed partial class PlantState
         return missing.Length > 0 || activeEntry != null;
     }
 
-    internal bool RenameAlbum(PlantAlbumEntry entry, string nickname)
+    internal bool SaveAlbumCard(PlantAlbumEntry entry, string nickname, string reflection, bool pine)
     {
         if (entry == null) return false;
-        nickname = AlbumName(nickname);
+        nickname = CardText(nickname, 24);
+        reflection = CardText(reflection, 60);
         var current = album.Find(item => item.Id == entry.Id);
         if (current == null && (entry.Id != "legacy-" + entry.Species.Id || !IsMatureInJournal(entry.Species))) return false;
         bool added = current == null;
         current = current ?? entry;
-        string previous = current.Nickname;
-        if (previous == nickname) return true;
+        string previous = current.Nickname, previousReflection = current.Reflection;
+        bool previousPine = current.PineCard;
+        if (previous == nickname && previousReflection == reflection && previousPine == pine) return true;
         if (added) album.Add(current);
         current.Nickname = nickname;
+        current.Reflection = reflection;
+        current.PineCard = pine;
         if (Save()) return true;
         current.Nickname = previous;
+        current.Reflection = previousReflection;
+        current.PineCard = previousPine;
         if (added) album.Remove(current);
         return false;
     }
 
-    private static string AlbumName(string text)
+    internal static string CardText(string text, int limit)
     {
         text = (text ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
         var elements = StringInfo.ParseCombiningCharacters(text);
-        return elements.Length <= 24 ? text : text.Substring(0, elements[24]);
+        return elements.Length <= limit ? text : text.Substring(0, elements[limit]);
     }
 
     private static DateTime? ReadAlbumDate(string text)
@@ -255,8 +265,21 @@ internal sealed partial class PlantState
             if (species == null || (parts[0] != "legacy-" + species.Id && !Guid.TryParseExact(parts[0], "N", out id))) return true;
             try
             {
-                var nickname = AlbumName(Encoding.UTF8.GetString(Convert.FromBase64String(parts[4])));
+                var nickname = CardText(Encoding.UTF8.GetString(Convert.FromBase64String(parts[4])), 24);
                 album.Add(new PlantAlbumEntry(parts[0], species, planted, matured, nickname));
+            }
+            catch (FormatException) { }
+        }
+        else if (key == "album-card")
+        {
+            var parts = value.Split(',');
+            if (parts.Length != 3) return true;
+            var entry = album.Find(item => item.Id == parts[0]);
+            if (entry == null) return true;
+            try
+            {
+                entry.Reflection = CardText(Encoding.UTF8.GetString(Convert.FromBase64String(parts[2])), 60);
+                entry.PineCard = parts[1] == "pine";
             }
             catch (FormatException) { }
         }
@@ -271,7 +294,12 @@ internal sealed partial class PlantState
         if (EquippedTitle != null) fields.Add("equipped-title=" + EquippedTitle.Id);
         if (Active != null && activeAlbumId != null) fields.Add("active-album=" + activeAlbumId + "," + WriteAlbumDate(activePlantedAt));
         foreach (var entry in album)
+        {
             fields.Add("album=" + string.Join(",", entry.Id, entry.Species.Id, WriteAlbumDate(entry.PlantedAt),
                 WriteAlbumDate(entry.MaturedAt), Convert.ToBase64String(Encoding.UTF8.GetBytes(entry.Nickname))));
+            if (entry.PineCard || entry.Reflection.Length != 0)
+                fields.Add("album-card=" + string.Join(",", entry.Id, entry.PineCard ? "pine" : "cream",
+                    Convert.ToBase64String(Encoding.UTF8.GetBytes(entry.Reflection))));
+        }
     }
 }

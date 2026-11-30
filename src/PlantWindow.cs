@@ -76,6 +76,10 @@ internal sealed class PlantWindow : Form
         menu.Items.Add("打开仓库", null, delegate { OpenGarden(2); });
         menu.Items.Add("打开回收站", null, delegate { OpenGarden(3); });
         menu.Items.Add("打开植物图鉴", null, delegate { OpenGarden(GardenWindow.JournalSection); });
+        menu.Items.Add("制作盆栽分享卡", null, delegate {
+            OpenGarden(GardenWindow.JournalSection);
+            gardenWindow.OpenShareCard(state.Read(DateTime.UtcNow).Mature ? state.Active : null);
+        });
         menu.Items.Add("打开金币商店", null, delegate { OpenGarden(GardenWindow.ShopSection); });
 #if DESKPLANT_TEST
         menu.Items.Add("打开测试工具", null, delegate { OpenGarden(GardenWindow.TestSection); });

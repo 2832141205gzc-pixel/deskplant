@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -11,13 +12,18 @@ internal sealed class PlantAlbumPage : Panel
     private static readonly GrowingSpaceStyle Theme = GrowingSpaceStyle.Garden;
     private readonly PlantState state;
     private readonly PlantArtwork artwork;
-    private readonly Panel editor;
-    private readonly ComboBox records;
-    private readonly TextBox nickname;
-    private readonly Label planted, matured, feedback;
-    private readonly Button previewButton, export, back;
+    private readonly Panel bodyPanel, editor;
+    private readonly ComboBox records, style;
+    private readonly TextBox nickname, reflection;
+    private readonly Label feedback;
+    private readonly Button saveEdits;
     private readonly PictureBox card;
-    private bool syncing, previewing;
+    private readonly PlantAlbumEntry example = new PlantAlbumEntry("example", PlantCatalog.Jade, null, null, "窗边的小树") {
+        Reflection = "开电脑时，先看看它今天又长出了哪片新叶。"
+    };
+    private readonly Dictionary<string, PlantAlbumEntry> drafts = new Dictionary<string, PlantAlbumEntry>();
+    private PlantAlbumEntry draft;
+    private bool syncing;
 
     internal PlantAlbumPage(PlantState state, PlantArtwork artwork, Font title, Font name, Font body)
     {
@@ -26,119 +32,138 @@ internal sealed class PlantAlbumPage : Panel
         Size = new Size(766, 558);
         Dock = DockStyle.Fill;
         BackColor = Theme.Canvas;
-        ExpansionUi.Heading(this, "盆栽相册", "为养大的植物做一张成长纪念卡。", title, body, Theme);
+        ExpansionUi.Heading(this, "盆栽分享卡", "从相册选一盆养大的植物，写下感想，把它存成一张图片。", title, body, Theme);
 
-        editor = new ExpansionPanel(Theme) { Bounds = new Rectangle(20, 92, 252, 270) };
-        Controls.Add(editor);
-        GardenWindow.AddLabel(editor, new Rectangle(16, 13, 210, 28), "纪念卡内容", name, Theme.Ink);
-        GardenWindow.AddLabel(editor, new Rectangle(16, 46, 210, 20), "种植记录", body, Theme.Muted);
-        records = new ComboBox { Bounds = new Rectangle(16, 68, 220, 27), DropDownStyle = ComboBoxStyle.DropDownList,
-            Font = body, AccessibleName = "种植记录", DropDownWidth = 290 };
+        bodyPanel = new Panel { Bounds = new Rectangle(0, 86, 766, 472), Anchor = GrowingSpaceStyle.ContentAnchor, AutoScroll = true };
+        Controls.Add(bodyPanel);
+        editor = new ExpansionPanel(Theme) { Bounds = new Rectangle(20, 4, 252, 360) };
+        bodyPanel.Controls.Add(editor);
+        GardenWindow.AddLabel(editor, new Rectangle(16, 10, 220, 23), "分享卡内容", name, Theme.Ink);
+        GardenWindow.AddLabel(editor, new Rectangle(16, 38, 220, 20), "选择盆栽", body, Theme.Muted);
+        records = new ComboBox { Bounds = new Rectangle(16, 60, 220, 25), DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = body, AccessibleName = "选择盆栽", DropDownWidth = 320 };
         editor.Controls.Add(records);
-        records.SelectedIndexChanged += delegate { if (!syncing) ShowRecord(); };
-        GardenWindow.AddLabel(editor, new Rectangle(16, 104, 210, 20), "盆栽昵称", body, Theme.Muted);
-        nickname = new TextBox { Bounds = new Rectangle(16, 126, 220, 27), Font = body,
-            AccessibleName = "盆栽昵称", MaxLength = 48 };
+        GardenWindow.AddLabel(editor, new Rectangle(16, 92, 220, 19), "盆栽昵称", body, Theme.Muted);
+        nickname = new TextBox { Bounds = new Rectangle(16, 113, 220, 25), Font = body, AccessibleName = "盆栽昵称", MaxLength = 24 };
         editor.Controls.Add(nickname);
-        nickname.TextChanged += delegate { if (card != null) card.Invalidate(); };
-        planted = GardenWindow.AddLabel(editor, new Rectangle(16, 157, 220, 19), "", body, Theme.Muted);
-        matured = GardenWindow.AddLabel(editor, new Rectangle(16, 178, 220, 19), "", body, Theme.Muted);
-        previewButton = GardenWindow.MakeButton(editor, new Rectangle(16, 203, 121, 33), "预览纪念卡", body, Theme);
-        previewButton.Click += delegate { Preview(); };
-        export = GardenWindow.MakeButton(editor, new Rectangle(16, 203, 113, 33), "保存 PNG", body, Theme);
-        export.Click += delegate { Export(); };
-        back = GardenWindow.MakeTonalButton(editor, new Rectangle(137, 203, 99, 33), "返回编辑", body, Theme);
-        back.Click += delegate { ShowRecord(); };
-        feedback = GardenWindow.AddLabel(editor, new Rectangle(16, 237, 220, 25), "", body, Theme.Muted);
-        feedback.AutoEllipsis = true;
-
-        card = new PictureBox { Bounds = new Rectangle(286, 92, 460, 341), TabStop = false, AccessibleName = "成长纪念卡预览" };
-        card.Paint += delegate(object sender, PaintEventArgs e)
-        {
-            var entry = Selected;
-            if (entry == null) return;
-            var viewport = ExpansionUi.Fit(card.ClientRectangle, 600, 450);
-            DrawAlbum(e.Graphics, artwork, entry, nickname.Text.Trim(), viewport);
+        GardenWindow.AddLabel(editor, new Rectangle(16, 144, 220, 19), "一句种植感想", body, Theme.Muted);
+        reflection = new TextBox { Bounds = new Rectangle(16, 166, 220, 44), Multiline = true, Font = body,
+            AccessibleName = "一句种植感想", MaxLength = 60, ScrollBars = ScrollBars.Vertical };
+        editor.Controls.Add(reflection);
+        GardenWindow.AddLabel(editor, new Rectangle(16, 218, 220, 20), "卡片样式", body, Theme.Muted);
+        style = new ComboBox { Bounds = new Rectangle(16, 240, 220, 25), DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = body, AccessibleName = "卡片样式" };
+        style.Items.AddRange(new object[] { "奶油纸", "深松绿" });
+        editor.Controls.Add(style);
+        saveEdits = GardenWindow.MakeTonalButton(editor, new Rectangle(16, 278, 96, 34), "保存到相册", body, Theme);
+        saveEdits.Click += delegate {
+            feedback.Text = SaveEdits() ? "分享卡内容已保存到相册。" : "相册未保存，请重试。";
         };
-        Controls.Add(card);
-        PlotLayout.ReflowOnResize(this, ArrangeAlbum);
-        ShowRecord();
+        var export = GardenWindow.MakeButton(editor, new Rectangle(120, 278, 116, 34), "保存 PNG", name, Theme);
+        export.Click += delegate { Export(); };
+        feedback = GardenWindow.AddLabel(editor, new Rectangle(16, 315, 220, 39), "", body, Theme.Muted);
+
+        card = new PictureBox { Bounds = new Rectangle(286, 4, 460, 345), TabStop = false, AccessibleName = "分享卡实时预览" };
+        card.Paint += delegate(object sender, PaintEventArgs e) {
+            if (draft != null) DrawAlbum(e.Graphics, artwork, draft, ExpansionUi.Fit(card.ClientRectangle, 600, 450));
+        };
+        bodyPanel.Controls.Add(card);
+        records.SelectedIndexChanged += delegate { if (!syncing) ShowRecord(); };
+        nickname.TextChanged += UpdateDraft;
+        reflection.TextChanged += UpdateDraft;
+        style.SelectedIndexChanged += UpdateDraft;
+        PlotLayout.ReflowOnResize(bodyPanel, ArrangeAlbum);
+        RefreshAlbum();
     }
 
     private PlantAlbumEntry Selected { get { return records.SelectedItem as PlantAlbumEntry; } }
 
     internal void RefreshAlbum()
     {
-        var entries = state.AlbumEntries().ToArray();
-        var previous = records.Items.Cast<PlantAlbumEntry>().ToArray();
-        if (entries.Select(entry => entry.Id).SequenceEqual(previous.Select(entry => entry.Id))) return;
-        var id = Selected == null ? null : Selected.Id;
-        var selectedIndex = Array.FindIndex(entries, entry => entry.Id == id);
+        var entries = state.AlbumEntries().Concat(new[] { example }).ToArray();
+        if (entries.Select(e => e.Id).SequenceEqual(records.Items.Cast<PlantAlbumEntry>().Select(e => e.Id))) return;
+        string id = Selected == null ? null : Selected.Id;
         syncing = true;
         records.Items.Clear();
-        records.Items.AddRange(entries.Cast<object>().ToArray());
-        records.SelectedIndex = entries.Length == 0 ? -1 : Math.Max(0, selectedIndex);
+        records.Items.AddRange(entries);
+        records.SelectedIndex = Math.Max(0, Array.FindIndex(entries, entry => entry.Id == id));
         syncing = false;
         ShowRecord();
+    }
+
+    internal void SelectSpecies(PlantSpecies species)
+    {
+        if (species == null || (Selected != null && Selected.Species == species && !Selected.IsExample)) return;
+        var entry = records.Items.Cast<PlantAlbumEntry>().FirstOrDefault(e => !e.IsExample && e.Species == species);
+        if (entry != null) records.SelectedItem = entry;
     }
 
     private void ArrangeAlbum()
     {
         float scale = PlotLayout.DpiScale(this);
-        int x = editor.Right + (int)(14 * scale), top = (int)(92 * scale);
-        card.SetBounds(x, top, Math.Max(1, Width - x - (int)(20 * scale)),
-            Math.Max(1, Math.Min((int)(392 * scale), Height - top - (int)(12 * scale))));
+        int gutter = (int)(16 * scale);
+        int left = editor.Right + gutter;
+        int width = Math.Max(1, bodyPanel.ClientSize.Width - left - gutter);
+        int height = Math.Min((int)(width * .75f), Math.Max((int)(205 * scale), bodyPanel.ClientSize.Height - gutter));
+        card.SetBounds(left, editor.Top, width, height);
         card.Invalidate();
     }
 
     private void ShowRecord()
     {
         var entry = Selected;
-        nickname.Text = entry == null ? "" : entry.Nickname;
-        planted.Text = entry == null ? "" : DateLabel("播种", entry.PlantedAt);
-        matured.Text = entry == null ? "" : DateLabel("成熟", entry.MaturedAt);
-        feedback.Text = entry == null ? "养到成熟后，这里会出现种植记录。" : "";
-        SetPreview(false);
+        if (entry == null) return;
+        if (!drafts.TryGetValue(entry.Id, out draft))
+        {
+            draft = new PlantAlbumEntry(entry.Id, entry.Species, entry.PlantedAt, entry.MaturedAt, entry.Nickname) {
+                Reflection = entry.Reflection, PineCard = entry.PineCard
+            };
+            drafts.Add(entry.Id, draft);
+        }
+        syncing = true;
+        nickname.Text = draft.Nickname;
+        reflection.Text = draft.Reflection;
+        style.SelectedIndex = draft.PineCard ? 1 : 0;
+        syncing = false;
+        GardenWindow.SetActionEnabled(saveEdits, !entry.IsExample, Theme);
+        feedback.Text = entry.IsExample ? "示例卡可以直接编辑和导出。" : "实时预览 · 1200 × 900 PNG";
         card.Invalidate();
     }
 
-    private void SetPreview(bool value)
+    private void UpdateDraft(object sender, EventArgs e)
     {
-        previewing = value;
-        records.Enabled = !previewing;
-        nickname.Enabled = Selected != null && !previewing;
-        previewButton.Visible = !previewing;
-        back.Visible = export.Visible = previewing;
-        GardenWindow.SetActionEnabled(previewButton, Selected != null, Theme);
+        if (syncing || draft == null) return;
+        draft.Nickname = PlantState.CardText(nickname.Text, 24);
+        draft.Reflection = PlantState.CardText(reflection.Text, 60);
+        draft.PineCard = style.SelectedIndex == 1;
+        feedback.Text = "实时预览 · 1200 × 900 PNG";
+        card.Invalidate();
     }
 
-    private void Preview()
+    private bool SaveEdits()
     {
         var entry = Selected;
-        if (entry == null) return;
-        if (!state.RenameAlbum(entry, nickname.Text)) { feedback.Text = "昵称未保存，请重试。"; return; }
+        if (entry == null || entry.IsExample) return false;
+        if (!state.SaveAlbumCard(entry, draft.Nickname, draft.Reflection, draft.PineCard)) return false;
         int index = records.SelectedIndex;
         syncing = true;
         records.Items[index] = entry;
         records.SelectedIndex = index;
         syncing = false;
-        nickname.Text = entry.Nickname;
-        SetPreview(true);
-        feedback.Text = "PNG · 1200 × 900";
+        return true;
     }
 
     private void Export()
     {
-        var entry = Selected;
-        if (entry == null || !previewing) return;
-        using (var dialog = new SaveFileDialog { Title = "保存成长纪念卡", Filter = "PNG 图片 (*.png)|*.png",
-            DefaultExt = "png", AddExtension = true, FileName = SafeFilename(entry.Title + "-成长纪念卡") + ".png" })
+        if (draft == null) return;
+        using (var dialog = new SaveFileDialog { Title = "保存盆栽分享卡", Filter = "PNG 图片 (*.png)|*.png",
+            DefaultExt = "png", AddExtension = true, FileName = "DeskPlant-" + SafeFilename(draft.Title) + ".png" })
         {
             if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
             try
             {
-                SaveCard(dialog.FileName, artwork, entry);
-                feedback.Text = "纪念卡已保存。";
+                SaveCard(dialog.FileName, artwork, draft);
+                feedback.Text = draft.IsExample || SaveEdits() ? "分享卡 PNG 已保存。" : "PNG 已导出，相册未保存。";
             }
             catch (IOException) { feedback.Text = "图片未保存，请选择可写入的位置。"; }
             catch (UnauthorizedAccessException) { feedback.Text = "图片未保存，请选择可写入的位置。"; }
@@ -160,25 +185,17 @@ internal sealed class PlantAlbumPage : Panel
             using (var bitmap = new Bitmap(1200, 900, PixelFormat.Format32bppArgb))
             {
                 using (var graphics = Graphics.FromImage(bitmap))
-                    DrawAlbum(graphics, artwork, entry, entry.Nickname, new RectangleF(0, 0, 1200, 900));
+                    DrawAlbum(graphics, artwork, entry, new RectangleF(0, 0, 1200, 900));
                 using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     bitmap.Save(stream, ImageFormat.Png);
             }
             if (File.Exists(path)) File.Replace(temporary, path, null);
             else File.Move(temporary, path);
         }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    private static string DateLabel(string label, DateTime? date)
-    {
-        return label + "  " + (date.HasValue ? date.Value.ToLocalTime().ToString("yyyy.MM.dd HH:mm") : "旧存档无日期");
-    }
-
-    private static void DrawAlbum(Graphics g, PlantArtwork artwork, PlantAlbumEntry entry, string nickname, RectangleF viewport)
+    private static void DrawAlbum(Graphics g, PlantArtwork artwork, PlantAlbumEntry entry, RectangleF viewport)
     {
         if (viewport.Width < 1 || viewport.Height < 1) return;
         var saved = g.Save();
@@ -187,39 +204,53 @@ internal sealed class PlantAlbumPage : Panel
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        var paper = Color.FromArgb(251, 244, 222);
-        var green = Color.FromArgb(43, 71, 50);
-        using (var muted = new SolidBrush(Color.FromArgb(82, 103, 78)))
-        using (var ink = new SolidBrush(green))
-        using (var border = new Pen(Color.FromArgb(224, 206, 164)))
-        using (var heading = new Font("Microsoft YaHei UI", 37, FontStyle.Bold, GraphicsUnit.Pixel))
-        using (var body = new Font("Microsoft YaHei UI", 17, FontStyle.Regular, GraphicsUnit.Pixel))
-        using (var caption = new Font("Microsoft YaHei UI", 15, FontStyle.Bold, GraphicsUnit.Pixel))
-        using (var clip = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-        using (var centered = new StringFormat(clip) { Alignment = StringAlignment.Center })
+        bool pine = entry.PineCard;
+        var paper = ColorTranslator.FromHtml(pine ? "#1D3D32" : "#FAF3E2");
+        var panel = ColorTranslator.FromHtml(pine ? "#365646" : "#EDE7D3");
+        using (var background = new SolidBrush(paper))
+        using (var ink = new SolidBrush(ColorTranslator.FromHtml(pine ? "#FFF2D9" : "#253F31")))
+        using (var muted = new SolidBrush(ColorTranslator.FromHtml(pine ? "#D5DACA" : "#536450")))
+        using (var accent = new SolidBrush(ColorTranslator.FromHtml(pine ? "#EAC498" : "#995A3C")))
+        using (var border = new Pen(ColorTranslator.FromHtml(pine ? "#66806C" : "#C5BCA1")))
+        using (var brand = new Font("Georgia", 19, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var body = new Font("Microsoft YaHei UI", 14, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (var caption = new Font("Microsoft YaHei UI", 12, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (var centered = new StringFormat { Alignment = StringAlignment.Center })
+        using (var right = new StringFormat { Alignment = StringAlignment.Far })
         {
-            GrowingSpaceStyle.FillRounded(g, new RectangleF(0, 0, 600, 450), 11, paper);
-            using (var inside = GrowingSpaceStyle.Rounded(new RectangleF(14, 14, 572, 422), 8)) g.DrawPath(border, inside);
-            g.DrawString("盆栽成长纪念", caption, muted, new RectangleF(38, 31, 522, 31), clip);
-            g.DrawString(string.IsNullOrWhiteSpace(nickname) ? entry.Species.Name : nickname, heading, ink,
-                new RectangleF(38, 59, 520, 62), clip);
-            g.DrawString(entry.Species.Name + " · " + entry.Species.ScientificName, body, muted,
-                new RectangleF(38, 126, 520, 26), clip);
-            g.DrawLine(border, 38, 155, 562, 155);
+            g.FillRectangle(background, 0, 0, 600, 450);
+            g.DrawString("DeskPlant", brand, ink, 26, 16);
+            g.DrawString("盆 栽 手 记", caption, muted, new RectangleF(380, 22, 194, 20), right);
+            g.DrawLine(border, 27, 46, 573, 46);
+            float size = 31;
+            using (var measure = new Font("Microsoft YaHei UI", size, FontStyle.Bold, GraphicsUnit.Pixel))
+                size = Math.Min(size, size * 539f / Math.Max(1, g.MeasureString(entry.Title, measure).Width));
+            using (var heading = new Font("Microsoft YaHei UI", Math.Max(12, size), FontStyle.Bold, GraphicsUnit.Pixel))
+                g.DrawString(entry.Title, heading, ink, 25, 55);
+            g.DrawString(entry.Species.Name + "  ·  " + entry.Species.ScientificName, caption, accent, 28, 99);
             int count = entry.Species.StageNames.Length;
-            float spacing = 16, width = (524f - spacing * (count - 1)) / count;
+            float gap = 8, width = (546 - gap * (count - 1)) / count;
             for (int i = 0; i < count; i++)
             {
-                float x = 38 + i * (width + spacing);
-                var bounds = new RectangleF(x, 172, width, 185);
-                GrowingSpaceStyle.FillRounded(g, bounds, 8, Color.FromArgb(244, 236, 210));
-                using (var path = GrowingSpaceStyle.Rounded(bounds, 8)) g.DrawPath(border, path);
-                artwork.DrawPreview(g, entry.Species, i, new RectangleF(x + 12, 182, width - 24, 140));
-                g.DrawString(entry.Species.StageNames[i], caption, ink, new RectangleF(x + 3, 328, width - 6, 24), centered);
+                float x = 27 + i * (width + gap);
+                GrowingSpaceStyle.FillRounded(g, new RectangleF(x, 128, width, 173), 8, panel);
+                artwork.DrawPreview(g, entry.Species, i, new RectangleF(x + 7, 137, width - 14, 132));
+                g.DrawString(entry.Species.StageNames[i], caption, ink, new RectangleF(x + 2, 277, width - 4, 21), centered);
             }
-            g.DrawString(DateLabel("播种", entry.PlantedAt), caption, muted, new RectangleF(38, 386, 255, 32), clip);
-            g.DrawString(DateLabel("成熟", entry.MaturedAt), caption, muted, new RectangleF(326, 386, 239, 32), clip);
+            g.DrawString(entry.Reflection, body, ink, new RectangleF(27, 320, 546, 72));
+            g.DrawLine(border, 27, 397, 573, 397);
+            if (entry.IsExample) g.DrawString("玉树 · 示例盆栽", caption, muted, 27, 411);
+            else
+            {
+                g.DrawString(DateLabel("播种", entry.PlantedAt), caption, muted, 27, 411);
+                g.DrawString(DateLabel("成熟", entry.MaturedAt), caption, muted, new RectangleF(284, 411, 289, 24), right);
+            }
         }
         g.Restore(saved);
+    }
+
+    private static string DateLabel(string label, DateTime? date)
+    {
+        return label + "  " + (date.HasValue ? date.Value.ToLocalTime().ToString("yyyy.MM.dd HH:mm") : "旧存档无日期");
     }
 }

@@ -363,6 +363,12 @@ internal sealed class GardenWindow : Form
         if (open) orders.RefreshOrders();
     }
 
+    internal void OpenShareCard(PlantSpecies species)
+    {
+        SelectJournalTab(2);
+        album.SelectSpecies(species);
+    }
+
     private void SelectJournalTab(int index)
     {
         journalViews[journalTab].Hide();
