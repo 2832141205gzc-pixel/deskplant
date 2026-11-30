@@ -8,7 +8,10 @@ using System.Runtime.InteropServices;
 
 internal sealed class FruitPileArtwork : IDisposable
 {
-    private static readonly string[] AtlasOrder = { "passion-fruit", "pineapple", "blueberry", "strawberry", "kumquat", "cherry-tomato" };
+    private static readonly string[] AtlasOrder = {
+        "passion-fruit", "pineapple", "blueberry", "strawberry", "kumquat", "cherry-tomato",
+        "lemon", "fig", "pomegranate", "apple", "bell-pepper", "eggplant", "raspberry", "pear"
+    };
 
     // X is sideways, depth is towards the viewer, and lift is above the shelf.
     private static readonly Seat[] Heap = {
@@ -127,17 +130,23 @@ internal sealed class FruitPileArtwork : IDisposable
         if (fruit != null) return;
         fruit = new Bitmap[AtlasOrder.Length];
         edges = new PointF[AtlasOrder.Length][];
-        using (var stream = typeof(FruitPileArtwork).Assembly.GetManifestResourceStream("DeskPlant.WarehouseFruit"))
+        LoadAtlas("DeskPlant.WarehouseFruit", 0, 3);
+        LoadAtlas("DeskPlant.WarehouseHarvest", 6, 4);
+    }
+
+    private void LoadAtlas(string resource, int start, int columns)
+    {
+        using (var stream = typeof(FruitPileArtwork).Assembly.GetManifestResourceStream(resource))
         using (var atlas = new Bitmap(stream))
         {
-            int width = atlas.Width / 3, height = atlas.Height / 2;
-            for (int i = 0; i < fruit.Length; i++)
+            int width = atlas.Width / columns, height = atlas.Height / 2;
+            for (int i = 0; i < columns * 2; i++)
             {
-                using (var cell = atlas.Clone(new Rectangle(i % 3 * width, i / 3 * height, width, height), PixelFormat.Format32bppArgb))
+                using (var cell = atlas.Clone(new Rectangle(i % columns * width, i / columns * height, width, height), PixelFormat.Format32bppArgb))
                 {
                     var bounds = PlantArtwork.CleanAndFindBounds(cell, 24);
-                    fruit[i] = cell.Clone(bounds, PixelFormat.Format32bppArgb);
-                    edges[i] = ReadEdges(fruit[i]);
+                    fruit[start + i] = cell.Clone(bounds, PixelFormat.Format32bppArgb);
+                    edges[start + i] = ReadEdges(fruit[start + i]);
                 }
             }
         }

@@ -45,7 +45,8 @@ internal sealed partial class PlantState
 
     internal Decoration Equipped(DecorationKind kind)
     {
-        return (kind == DecorationKind.Pot ? equippedPot : equippedCan) ?? Decoration.Default(kind);
+        var item = kind == DecorationKind.Pot ? equippedPot : equippedCan;
+        return Owns(item) ? item : Decoration.Default(kind);
     }
 
     internal bool Owns(Decoration item) { return item != null && (item.Price == 0 || owned.Contains(item)); }
@@ -85,9 +86,17 @@ internal sealed partial class PlantState
         {
             case "pineapple": return 9;
             case "passion-fruit": return 8;
+            case "pomegranate": return 8;
             case "kumquat": return 7;
+            case "pear": return 7;
             case "strawberry": return 6;
+            case "lemon":
+            case "fig":
+            case "apple":
+            case "eggplant": return 6;
             case "cherry-tomato": return 5;
+            case "bell-pepper":
+            case "raspberry": return 5;
             default: return 4;
         }
     }
@@ -134,14 +143,17 @@ internal sealed partial class PlantState
     {
         var reading = Read(now);
         if (reading.Species == null) return;
-        if (reading.Stage > JournalStage(reading.Species)) SaveWithJournal(reading.Species, reading.Stage);
+        var entry = MatureAlbumEntry(now);
+        if (entry != null || reading.Stage > JournalStage(reading.Species)) SaveWithJournal(reading.Species, reading.Stage, entry);
     }
 
-    private bool SaveWithJournal(PlantSpecies species, int stage)
+    private bool SaveWithJournal(PlantSpecies species, int stage, PlantAlbumEntry entry = null)
     {
         var previous = JournalStage(species);
         bool changed = Unlock(species, stage);
+        if (entry != null) album.Add(entry);
         if (Save()) return true;
+        if (entry != null) album.Remove(entry);
         if (changed && previous < 0) journal.Remove(species);
         else if (changed) journal[species] = previous;
         return false;
@@ -194,7 +206,7 @@ internal sealed partial class PlantState
             int stage;
             if (plant != null && int.TryParse(value, NumberStyles.None, DataCulture, out stage)) Unlock(plant, Math.Min(stage, plant.FinalStage));
         }
-        else return false;
+        else return ReadExpansionField(key, value);
         return true;
     }
 
@@ -204,6 +216,7 @@ internal sealed partial class PlantState
         fields.Add("owned=" + string.Join(",", Decoration.All.Where(owned.Contains).Select(item => item.Id)));
         fields.Add("pot=" + Equipped(DecorationKind.Pot).Id);
         fields.Add("watering-can=" + Equipped(DecorationKind.WateringCan).Id);
+        AddExpansionFields(fields);
         fields.Add(WaterReminderEnabled ? "remind-water=1" : "remind-water=0");
         fields.Add(HarvestReminderEnabled ? "remind-harvest=1" : "remind-harvest=0");
         foreach (var plant in PlantCatalog.All)

@@ -16,6 +16,9 @@ internal static class DesktopNative
     [DllImport("user32.dll")]
     internal static extern uint GetDpiForWindow(IntPtr window);
 
+    [DllImport("user32.dll")]
+    internal static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int RegisterWindowMessage(string name);
 

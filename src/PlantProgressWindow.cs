@@ -21,7 +21,7 @@ internal sealed class PlantProgressWindow : Form
         this.state = state;
         var species = state.Active;
         milestones = new Label[species.StageNames.Length];
-        Text = "生长进度";
+        Text = state.IsDisplaying ? "观赏状态" : "生长进度";
         StartPosition = FormStartPosition.Manual;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         ShowInTaskbar = false;
@@ -89,9 +89,19 @@ internal sealed class PlantProgressWindow : Form
         stage.Text = reading.StageName;
         percent.Text = reading.ProgressText;
         moisture.Text = "水分 " + reading.MoisturePercent + "%";
-        speed.Text = reading.Mature ? "成长完成" : "成长速度  " + reading.GrowthSpeed.ToString("0.#") + "×";
-        note.Text = reading.Mature ? (reading.Species.IsCrop ? "已结果，可以移入果园。" : "已长成，可以移入花园。") :
-            "水分达到 " + PlantState.RichMoisture + "% 时，成长速度加倍。";
+        if (state.IsDisplaying)
+        {
+            var plot = state.DisplayedPlot;
+            speed.Text = plot == null ? "可领 " + state.DisplayCoins(DateTime.UtcNow) + " 金币" :
+                "熟果 " + plot.Read(DateTime.UtcNow).Ripe + "/" + plot.Crop.FruitCapacity;
+            note.Text = plot == null ? "水分达到 25% 时，每 30 分钟产 1 金币。" : "成熟果实可以在桌面采摘。";
+        }
+        else
+        {
+            speed.Text = reading.Mature ? "成长完成" : "成长速度  " + reading.GrowthSpeed.ToString("0.#") + "×";
+            note.Text = reading.Mature ? (reading.Species.IsCrop ? "已结果，可以移入果园。" : "已长成，可以移入花园。") :
+                "水分达到 " + PlantState.RichMoisture + "% 时，成长速度加倍。";
+        }
         for (int i = 0; i < milestones.Length; i++)
         {
             milestones[i].ForeColor = i == reading.Stage ? Green : Muted;

@@ -36,14 +36,15 @@ internal sealed partial class PlantState
         WaterReminderEnabled = HarvestReminderEnabled = true;
         Plots = orchard.AsReadOnly();
         RecycleBin = recycled.AsReadOnly();
+        bool newSave = !File.Exists(path);
         var currentVersion = Load();
         var now = DateTime.UtcNow;
-        if (!Owns(equippedPot)) equippedPot = null;
-        if (!Owns(equippedCan)) equippedCan = null;
+        if (newSave && Active != null && activeAlbumId == null) StartAlbumRecord(measuredAt);
         var recoveredJournal = RecoverJournal(now);
+        var recoveredAlbum = RecoverAlbum(now);
         if (currentVersion)
         {
-            if (!PurgeExpired(now) && recoveredJournal) Save();
+            if (!PurgeExpired(now) && (recoveredJournal || recoveredAlbum || migratedTitleRewards)) Save();
         }
         else
         {
@@ -96,9 +97,9 @@ internal sealed partial class PlantState
             var storedPlots = new List<string>();
             for (int i = 8; i < fields.Length; i++)
             {
-                var parts = fields[i].Split('=');
+                var parts = fields[i].Split(new[] { '=' }, 2);
                 if (parts.Length != 2) continue;
-                if (ReadCollectionField(parts[0], parts[1])) continue;
+                if (ReadCollectionField(parts[0], parts[1]) || ReadDisplayField(parts[0], parts[1], migrationTime)) continue;
                 if (parts[0] == "motion")
                 {
                     MotionEnabled = parts[1] != "0";
@@ -132,7 +133,11 @@ internal sealed partial class PlantState
                 if (species != null && int.TryParse(parts[1], NumberStyles.None, DataCulture, out count) && count > 0)
                     garden[species] = count;
             }
-            foreach (var plot in storedPlots) ReadPlot(plot, migrationTime);
+            foreach (var value in storedPlots)
+            {
+                var plot = ReadPlot(value, migrationTime);
+                if (plot != null) orchard.Add(plot);
+            }
             return fields[0] == "6";
         }
         catch (IOException) { }
@@ -140,14 +145,14 @@ internal sealed partial class PlantState
         return false;
     }
 
-    private void ReadPlot(string value, DateTime now)
+    private OrchardPlot ReadPlot(string value, DateTime now)
     {
         var parts = value.Split(',');
-        if (parts.Length != 2 && parts.Length != 4) return;
+        if (parts.Length != 2 && parts.Length != 4) return null;
         var crop = PlantCatalog.Find(parts[0]);
         long ticks;
         if (crop == null || !crop.IsCrop || !long.TryParse(parts[1], NumberStyles.None, DataCulture, out ticks) ||
-            ticks <= 0 || ticks > DateTime.MaxValue.Ticks) return;
+            ticks <= 0 || ticks > DateTime.MaxValue.Ticks) return null;
         var next = new DateTime(ticks, DateTimeKind.Utc);
         int ripe = 0, slot = 0;
         if (parts.Length == 2 && next <= now)
@@ -171,8 +176,8 @@ internal sealed partial class PlantState
         }
         if (parts.Length == 4 &&
             (!int.TryParse(parts[2], NumberStyles.None, DataCulture, out ripe) || ripe > crop.FruitCapacity ||
-             !int.TryParse(parts[3], NumberStyles.None, DataCulture, out slot) || slot >= crop.FruitCapacity)) return;
-        orchard.Add(new OrchardPlot(crop, new FruitSchedule(ripe, slot, next)));
+             !int.TryParse(parts[3], NumberStyles.None, DataCulture, out slot) || slot >= crop.FruitCapacity)) return null;
+        return new OrchardPlot(crop, new FruitSchedule(ripe, slot, next));
     }
 
     private static bool TryReadNumber(string value, out double number)
@@ -198,6 +203,8 @@ internal sealed partial class PlantState
     {
         var reading = Read(now);
         if (Active == null || reading.MoisturePercent == 100) return false;
+        if (IsDisplaying) return SaveDisplayCare(now, Math.Min(100, reading.Moisture + 25), DisplayProgress(now), 0);
+        if (reading.Mature) RecordGrowth(now);
         moisture = Math.Min(100, reading.Moisture + 25);
         growthHours = reading.Progress / 100 * HoursToMaturity;
         if (now > measuredAt) measuredAt = now;
@@ -215,14 +222,16 @@ internal sealed partial class PlantState
 
     internal bool Archive(DateTime now)
     {
+        if (IsDisplaying) return ReturnDisplayedPlant(now);
         var reading = Read(now);
         if (!reading.Mature) return false;
         var species = Active;
+        var entry = MatureAlbumEntry(now);
         if (species.IsCrop)
         {
             orchard.Add(new OrchardPlot(species, new FruitSchedule(1, 1, OrchardPlot.Offset(now, species.FruitIntervalTicks))));
             Active = null;
-            if (SaveWithJournal(species, reading.Stage)) return true;
+            if (SaveWithJournal(species, reading.Stage, entry)) return true;
             orchard.RemoveAt(orchard.Count - 1);
             Active = species;
             return false;
@@ -231,7 +240,7 @@ internal sealed partial class PlantState
         if (count == int.MaxValue) return false;
         Active = null;
         garden[species] = count + 1;
-        if (SaveWithJournal(species, reading.Stage)) return true;
+        if (SaveWithJournal(species, reading.Stage, entry)) return true;
 
         Active = species;
         if (count == 0) garden.Remove(species);
@@ -246,8 +255,11 @@ internal sealed partial class PlantState
         moisture = StartingMoisture;
         growthHours = 0;
         measuredAt = now;
+        StartAlbumRecord(now);
         if (SaveWithJournal(species, 0)) return true;
         Active = null;
+        activeAlbumId = null;
+        activePlantedAt = null;
         return false;
     }
 
@@ -302,7 +314,8 @@ internal sealed partial class PlantState
     {
         var picks = new List<HarvestPick>();
         if (automatic && !AutoHarvestEnabled) return picks;
-        foreach (var plot in orchard)
+        IEnumerable<OrchardPlot> targets = only != null && only == DisplayedPlot && !automatic ? new[] { only } : (IEnumerable<OrchardPlot>)orchard;
+        foreach (var plot in targets)
         {
             if (only != null && plot != only) continue;
             var current = plot.Read(now);
@@ -352,9 +365,9 @@ internal sealed partial class PlantState
             fields.Add(MotionEnabled ? "motion=1" : "motion=0");
             fields.Add(AutoHarvestEnabled ? "orchard-auto=1" : "orchard-auto=0");
             AddCollectionFields(fields);
-            foreach (var plot in orchard)
-                fields.Add("plot=" + plot.Crop.Id + "," + plot.Schedule.NextAt.Ticks.ToString(DataCulture) + "," +
-                           plot.Schedule.Ripe.ToString(DataCulture) + "," + plot.Schedule.NextSlot.ToString(DataCulture));
+            if (DisplayedPlot != null) fields.Add("display-orchard=" + displayPlotIndex.ToString(DataCulture) + "," + WritePlot(DisplayedPlot));
+            else if (IsDisplaying) fields.Add("display-garden=" + displayCoinProgress.ToString("R", DataCulture));
+            foreach (var plot in orchard) fields.Add("plot=" + WritePlot(plot));
             foreach (var entry in recycled) fields.Add("recycle=" + WriteRecycled(entry));
             foreach (var species in PlantCatalog.All)
             {
@@ -371,6 +384,12 @@ internal sealed partial class PlantState
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         return false;
+    }
+
+    private static string WritePlot(OrchardPlot plot)
+    {
+        return string.Join(",", plot.Crop.Id, plot.Schedule.NextAt.Ticks.ToString(DataCulture),
+            plot.Schedule.Ripe.ToString(DataCulture), plot.Schedule.NextSlot.ToString(DataCulture));
     }
 }
 

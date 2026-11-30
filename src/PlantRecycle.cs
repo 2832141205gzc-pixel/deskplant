@@ -13,11 +13,13 @@ internal sealed class RecycledPlant
     internal readonly double Moisture, GrowthHours;
     internal readonly long RemainingTicks;
     internal readonly int PlotIndex, RipeFruit, NextFruitSlot;
+    internal readonly string AlbumId;
+    internal readonly DateTime? PlantedAt;
     internal double Progress { get { return GrowthHours / PlantState.HoursToMaturity * 100; } }
 
     internal RecycledPlant(PlantSpecies species, PlantLocation location, DateTime removedAt,
                            double moisture = 0, double growthHours = 0, long remainingTicks = 0, int plotIndex = 0,
-                           int ripeFruit = 0, int nextFruitSlot = 0)
+                           int ripeFruit = 0, int nextFruitSlot = 0, string albumId = null, DateTime? plantedAt = null)
     {
         Species = species;
         Location = location;
@@ -28,6 +30,8 @@ internal sealed class RecycledPlant
         PlotIndex = plotIndex;
         RipeFruit = ripeFruit;
         NextFruitSlot = nextFruitSlot;
+        AlbumId = albumId;
+        PlantedAt = plantedAt;
     }
 
     internal DateTime ExpiresAt
@@ -45,7 +49,7 @@ internal sealed partial class PlantState
 
     internal bool UprootDesktop(DateTime now)
     {
-        if (Active == null) return false;
+        if (Active == null || IsDisplaying) return false;
         RecordGrowth(now);
         return SaveTransfer(delegate { PutDesktopInBin(now); });
     }
@@ -76,7 +80,7 @@ internal sealed partial class PlantState
     internal bool Restore(RecycledPlant entry, DateTime now, bool exchangeDesktop)
     {
         if (entry == null || entry.IsExpired(now) || !recycled.Contains(entry)) return false;
-        if (entry.Location == PlantLocation.Desktop && Active != null && !exchangeDesktop) return false;
+        if (entry.Location == PlantLocation.Desktop && (IsDisplaying || (Active != null && !exchangeDesktop))) return false;
         if (entry.Location == PlantLocation.Garden && CountOf(entry.Species) == int.MaxValue) return false;
 
         return SaveTransfer(delegate
@@ -89,6 +93,8 @@ internal sealed partial class PlantState
                     moisture = entry.Moisture;
                     growthHours = entry.GrowthHours;
                     measuredAt = now;
+                    activeAlbumId = entry.AlbumId;
+                    activePlantedAt = entry.PlantedAt;
                     break;
                 case PlantLocation.Garden:
                     garden[entry.Species] = CountOf(entry.Species) + 1;
@@ -112,9 +118,14 @@ internal sealed partial class PlantState
     private void PutDesktopInBin(DateTime now)
     {
         var reading = Read(now);
+        var entry = MatureAlbumEntry(now);
+        if (entry != null) album.Add(entry);
         Unlock(Active, reading.Stage);
-        recycled.Add(new RecycledPlant(Active, PlantLocation.Desktop, now, reading.Moisture, reading.Progress / 100 * HoursToMaturity));
+        recycled.Add(new RecycledPlant(Active, PlantLocation.Desktop, now, reading.Moisture, reading.Progress / 100 * HoursToMaturity,
+            albumId: activeAlbumId, plantedAt: activePlantedAt));
         Active = null;
+        activeAlbumId = null;
+        activePlantedAt = null;
     }
 
     private static RecycledPlant SnapshotPlot(OrchardPlot plot, int index, DateTime now)
@@ -131,6 +142,14 @@ internal sealed partial class PlantState
         var formerMoisture = moisture;
         var formerGrowth = growthHours;
         var formerTime = measuredAt;
+        var formerAlbumId = activeAlbumId;
+        var formerPlantedAt = activePlantedAt;
+        var formerAlbumCount = album.Count;
+        var previousDisplay = IsDisplaying;
+        var previousPlot = DisplayedPlot;
+        var previousPlotIndex = displayPlotIndex;
+        var previousDisplayProgress = displayCoinProgress;
+        var previousCoins = Coins;
         var formerGarden = new Dictionary<PlantSpecies, int>(garden);
         var formerJournal = new Dictionary<PlantSpecies, int>(journal);
         var formerOrchard = orchard.ToArray();
@@ -142,6 +161,14 @@ internal sealed partial class PlantState
         moisture = formerMoisture;
         growthHours = formerGrowth;
         measuredAt = formerTime;
+        activeAlbumId = formerAlbumId;
+        activePlantedAt = formerPlantedAt;
+        IsDisplaying = previousDisplay;
+        DisplayedPlot = previousPlot;
+        displayPlotIndex = previousPlotIndex;
+        displayCoinProgress = previousDisplayProgress;
+        Coins = previousCoins;
+        if (album.Count > formerAlbumCount) album.RemoveRange(formerAlbumCount, album.Count - formerAlbumCount);
         garden.Clear();
         foreach (var pair in formerGarden) garden.Add(pair.Key, pair.Value);
         journal.Clear();
@@ -156,7 +183,7 @@ internal sealed partial class PlantState
     private void ReadRecycled(string value)
     {
         var parts = value.Split(',');
-        if (parts.Length != 7 && parts.Length != 9) return;
+        if (parts.Length != 7 && parts.Length != 9 && parts.Length != 11) return;
         var species = PlantCatalog.Find(parts[0]);
         PlantLocation location;
         long removed, remaining;
@@ -177,19 +204,24 @@ internal sealed partial class PlantState
                 slot = ripe % species.FruitCapacity;
                 remaining = species.FruitIntervalTicks;
             }
-            if (parts.Length == 9 &&
+            if (parts.Length >= 9 &&
                 (!int.TryParse(parts[7], NumberStyles.None, DataCulture, out ripe) || ripe > species.FruitCapacity ||
                  !int.TryParse(parts[8], NumberStyles.None, DataCulture, out slot) || slot >= species.FruitCapacity)) return;
         }
+        Guid albumId;
+        var savedId = parts.Length == 11 && location == PlantLocation.Desktop && Guid.TryParseExact(parts[9], "N", out albumId)
+            ? albumId.ToString("N") : null;
         recycled.Add(new RecycledPlant(species, location, new DateTime(removed, DateTimeKind.Utc),
-            Math.Max(0, Math.Min(100, water)), Math.Max(0, Math.Min(HoursToMaturity, hours)), remaining, index, ripe, slot));
+            Math.Max(0, Math.Min(100, water)), Math.Max(0, Math.Min(HoursToMaturity, hours)), remaining, index, ripe, slot,
+            savedId, savedId == null ? null : ReadAlbumDate(parts[10])));
     }
 
     private static string WriteRecycled(RecycledPlant entry)
     {
-        return string.Join(",", entry.Species.Id, entry.Location.ToString(), entry.RemovedAt.Ticks.ToString(DataCulture),
+        var value = string.Join(",", entry.Species.Id, entry.Location.ToString(), entry.RemovedAt.Ticks.ToString(DataCulture),
             entry.Moisture.ToString("R", DataCulture), entry.GrowthHours.ToString("R", DataCulture),
             entry.RemainingTicks.ToString(DataCulture), entry.PlotIndex.ToString(DataCulture),
             entry.RipeFruit.ToString(DataCulture), entry.NextFruitSlot.ToString(DataCulture));
+        return entry.AlbumId == null ? value : value + "," + entry.AlbumId + "," + WriteAlbumDate(entry.PlantedAt);
     }
 }

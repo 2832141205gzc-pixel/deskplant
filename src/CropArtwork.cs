@@ -16,6 +16,12 @@ internal sealed class CropArtwork : IDisposable
 
     internal CropArtwork(FruitPileArtwork fruitArt) { this.fruitArt = fruitArt; }
 
+    internal static PointF PlotSoilPosition(RectangleF area)
+    {
+        float scale = Math.Min(area.Width / 256f, area.Height / 201f);
+        return new PointF(area.X + area.Width / 2, area.Y + (area.Height - 201 * scale) / 2 + 153 * scale);
+    }
+
     internal void DrawPlot(Graphics g, PlantSpecies species, RectangleF area, FruitSchedule current, FruitSchedule picked, double pick)
     {
         var crop = Get(species);
@@ -128,10 +134,10 @@ internal sealed class CropArtwork : IDisposable
             using (var reader = new StreamReader(stream)) layout = new JavaScriptSerializer().Deserialize<AtlasLayout>(reader.ReadToEnd());
 
         var data = layout.plants.Single(plant => plant.id == species.Id);
-        var crown = data.stages[data.stages.Length - 1].layers[0];
-        float fruitSize;
-        var slots = BranchSlots(species, out fruitSize);
-        crop = new Crop(crown, slots, fruitSize, (float)(data.pickHeight ?? .5));
+        var crown = data.orchardCrown ?? data.stages[data.stages.Length - 1].layers[0];
+        var slots = Array.ConvertAll(data.slots, point => new PointF(point[0], point[1]));
+        if (slots.Length != species.FruitCapacity) throw new InvalidDataException("Fruit slot count for " + species.Id);
+        crop = new Crop(crown, slots, data.fruitSize, (float)(data.pickHeight ?? .5));
         using (var stream = typeof(CropArtwork).Assembly.GetManifestResourceStream("DeskPlant.Crop." + species.Id + ".Parts"))
         using (var sheet = new Bitmap(stream))
         {
@@ -155,33 +161,6 @@ internal sealed class CropArtwork : IDisposable
         return new Part(bitmap, part.pivot, PlantArtwork.CleanAndFindBounds(bitmap, data.alphaMin));
     }
 
-    // These slots sit on the mature crown in the 256 × 201 orchard illustration.
-    private static PointF[] BranchSlots(PlantSpecies species, out float size)
-    {
-        switch (species.Id)
-        {
-            case "passion-fruit":
-                size = 31;
-                return new[] { new PointF(166, 132), new PointF(107, 147), new PointF(139, 117) };
-            case "pineapple":
-                size = 77;
-                return new[] { new PointF(128, 111), new PointF(92, 121), new PointF(163, 118) };
-            case "blueberry":
-                size = 25;
-                return new[] { new PointF(108, 111), new PointF(173, 92), new PointF(130, 121), new PointF(89, 97), new PointF(158, 132) };
-            case "strawberry":
-                size = 29;
-                return new[] { new PointF(112, 149), new PointF(146, 148), new PointF(83, 156), new PointF(173, 154) };
-            case "kumquat":
-                size = 26;
-                return new[] { new PointF(103, 110), new PointF(169, 94), new PointF(73, 119), new PointF(142, 129) };
-            case "cherry-tomato":
-                size = 26;
-                return new[] { new PointF(136, 94), new PointF(116, 123), new PointF(158, 121), new PointF(102, 97), new PointF(136, 148) };
-            default:
-                throw new ArgumentOutOfRangeException("species");
-        }
-    }
 
     public void Dispose()
     {
@@ -226,6 +205,9 @@ internal sealed class CropArtwork : IDisposable
     {
         public string id { get; set; }
         public int alphaMin { get; set; }
+        public int fruitSize { get; set; }
+        public int[][] slots { get; set; }
+        public Layer orchardCrown { get; set; }
         public double? pickHeight { get; set; }
         public Dictionary<string, PartLayout> parts { get; set; }
         public StageLayout[] stages { get; set; }

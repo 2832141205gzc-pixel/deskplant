@@ -18,10 +18,12 @@ internal sealed class PlantJournalPage : Panel
     private readonly Font latinFont = new Font("Georgia", 12, FontStyle.Italic);
     private readonly Font paragraphFont = new Font("Microsoft YaHei UI", 11);
     private readonly ComboBox contents;
+    private readonly TextBox search;
     private readonly Button previous, next;
     private readonly Button[] stages = new Button[PlantCatalog.All.Max(plant => plant.StageNames.Length)];
     private readonly Label summary, folio, category, plantName, scientificName, introduction, growingNote, stageName, stageStatus, records;
     private readonly PlantPlate plate;
+    private PlantSpecies[] directory = PlantCatalog.All;
     private PlantSpecies plant;
     private int stage, recorded;
 
@@ -34,16 +36,19 @@ internal sealed class PlantJournalPage : Panel
         AutoScroll = true;
         AutoScrollMargin = new Size(0, 10);
 
-        GardenWindow.AddLabel(this, new Rectangle(20, 13, 177, 44), "植物图鉴", title, Ink);
-        summary = GardenWindow.AddLabel(this, new Rectangle(202, 23, 272, 28), "", body, Muted);
-        GardenWindow.AddLabel(this, new Rectangle(487, 23, 47, 28), "目录", name, Ink);
-        contents = new ComboBox { Bounds = new Rectangle(540, 23, 205, 29), Font = paragraphFont,
+        var heading = GardenWindow.AddLabel(this, new Rectangle(20, 13, 177, 44), "植物图鉴", title, Ink);
+        summary = GardenWindow.AddLabel(this, new Rectangle(202, 23, 249, 28), "", body, Muted);
+        var searchLabel = GardenWindow.AddLabel(this, new Rectangle(454, 23, 42, 28), "查找", name, Ink);
+        search = new TextBox { Bounds = new Rectangle(500, 24, 105, 29), Font = paragraphFont, ForeColor = Ink,
+            BackColor = Paper, AccessibleName = "按品种名称或学名查找图鉴", MaxLength = 80, TabIndex = 0 };
+        Controls.Add(search);
+        contents = new ComboBox { Bounds = new Rectangle(614, 23, 131, 29), DropDownWidth = 195, Font = paragraphFont,
             ForeColor = Ink, BackColor = Paper, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "植物目录",
-            IntegralHeight = false, MaxDropDownItems = 12, TabIndex = 0 };
+            IntegralHeight = false, MaxDropDownItems = 12, TabIndex = 1 };
         contents.Items.AddRange(PlantCatalog.All.Select(item => (object)item.Name).ToArray());
         Controls.Add(contents);
 
-        var book = new BookSpread { Bounds = new Rectangle(20, 69, 726, 474), TabIndex = 1 };
+        var book = new BookSpread { Bounds = new Rectangle(20, 69, 726, 474), TabIndex = 2 };
         Controls.Add(book);
         category = BookLabel(book, 36, 26, 292, 27, name, Gold, ContentAlignment.MiddleCenter);
         plate = new PlantPlate(artwork) { Bounds = new Rectangle(36, 62, 292, 303) };
@@ -52,7 +57,8 @@ internal sealed class PlantJournalPage : Panel
         stageStatus = BookLabel(book, 36, 406, 292, 27, body, Muted, ContentAlignment.MiddleCenter);
 
         plantName = BookLabel(book, 396, 39, 295, 48, speciesFont, Ink);
-        scientificName = BookLabel(book, 397, 88, 292, 27, latinFont, Gold);
+        plantName.AutoEllipsis = true;
+        scientificName = BookLabel(book, 397, 88, 292, 49, latinFont, Gold, ContentAlignment.TopLeft);
         introduction = BookLabel(book, 397, 147, 291, 104, paragraphFont, Ink, ContentAlignment.TopLeft);
         introduction.Padding = new Padding(0, 1, 0, 0);
         introduction.UseCompatibleTextRendering = true;
@@ -69,16 +75,67 @@ internal sealed class PlantJournalPage : Panel
         }
         growingNote = BookLabel(book, 405, 395, 274, 42, body, Ink, ContentAlignment.MiddleCenter);
 
-        previous = MakeTurnButton(new Rectangle(178, 554, 117, 35), "‹  上一页", 2);
-        next = MakeTurnButton(new Rectangle(471, 554, 117, 35), "下一页  ›", 3);
+        previous = MakeTurnButton(new Rectangle(178, 554, 117, 35), "‹  上一页", 3);
+        next = MakeTurnButton(new Rectangle(471, 554, 117, 35), "下一页  ›", 4);
         folio = GardenWindow.AddLabel(this, new Rectangle(308, 554, 150, 35), "", latinFont, Ink, ContentAlignment.MiddleCenter);
         previous.Click += delegate { TurnPage(-1); };
         next.Click += delegate { TurnPage(1); };
         contents.SelectedIndexChanged += delegate
         {
-            if (contents.SelectedIndex >= 0) ShowSpecies(contents.SelectedIndex);
+            int index = contents.SelectedIndex;
+            if (index >= 0 && index < directory.Length) ShowSpecies(directory[index]);
         };
+        search.TextChanged += delegate { FilterDirectory(); };
         contents.SelectedIndex = 0;
+
+        var bookControls = book.Controls.Cast<Control>().ToArray();
+        var bookBounds = bookControls.Select(control => control.Bounds).ToArray();
+        var searchControls = new Control[] { searchLabel, search, contents };
+        var searchBounds = searchControls.Select(control => control.Bounds).ToArray();
+        var pageControls = new Control[] { previous, folio, next };
+        var pageBounds = pageControls.Select(control => control.Bounds).ToArray();
+        Action layoutBook = delegate
+        {
+            float scale = PlotLayout.DpiScale(this);
+            bool compact = Width < 740 * scale;
+            int extraTop = compact ? 24 : 0;
+            int contentHeight = (int)((599 + extraTop) * scale);
+            int available = Width - (contentHeight > Height ? PlotLayout.ScrollbarWidth(this) : 0);
+            int contentWidth = Math.Min((int)(860 * scale), available);
+            int left = (available - contentWidth) / 2;
+            int top = AutoScrollPosition.Y;
+            int center = left + (contentWidth - (int)(766 * scale)) / 2;
+            int right = left + contentWidth - (int)(766 * scale);
+            int margin = (int)(20 * scale);
+            int bookWidth = Math.Max(1, contentWidth - margin * 2);
+            float spreadScale = bookWidth / 726f;
+
+            SuspendLayout();
+            heading.Location = new Point(left + margin, top + (int)(13 * scale));
+            summary.Location = new Point(left + (int)((compact ? 20 : 202) * scale), top + (int)((compact ? 53 : 23) * scale));
+            for (int i = 0; i < searchControls.Length; i++)
+            {
+                var bounds = searchBounds[i];
+                searchControls[i].Location = new Point(right + (int)(bounds.X * scale), top + (int)(bounds.Y * scale));
+            }
+            book.SetBounds(left + margin, top + (int)((69 + extraTop) * scale), bookWidth, (int)(474 * scale));
+            for (int i = 0; i < bookControls.Length; i++)
+            {
+                var bounds = bookBounds[i];
+                bookControls[i].SetBounds((int)(bounds.X * spreadScale), (int)(bounds.Y * scale),
+                    (int)(bounds.Width * spreadScale), (int)(bounds.Height * scale));
+            }
+            for (int i = 0; i < pageControls.Length; i++)
+            {
+                var bounds = pageBounds[i];
+                pageControls[i].Location = new Point(center + (int)(bounds.X * scale), top + (int)((bounds.Y + extraTop) * scale));
+            }
+            AutoScrollMinSize = new Size(0, contentHeight);
+            ResumeLayout();
+            book.Invalidate(true);
+        };
+        PlotLayout.ReflowOnResize(this, layoutBook);
+        layoutBook();
     }
 
     internal void RefreshJournal()
@@ -104,22 +161,43 @@ internal sealed class PlantJournalPage : Panel
     internal void TurnPage(int direction)
     {
         var index = contents.SelectedIndex + direction;
-        if (index >= 0 && index < PlantCatalog.All.Length) contents.SelectedIndex = index;
+        if (index >= 0 && index < directory.Length) contents.SelectedIndex = index;
     }
 
-    private void ShowSpecies(int index)
+    private void FilterDirectory()
     {
-        plant = PlantCatalog.All[index];
+        var query = search.Text.Trim();
+        directory = PlantCatalog.All.Where(item => PlantCatalog.Matches(item, query)).ToArray();
+        contents.BeginUpdate();
+        contents.Items.Clear();
+        if (directory.Length == 0)
+        {
+            contents.Items.Add("无匹配品种");
+            contents.SelectedIndex = 0;
+            SetTurnEnabled(previous, false);
+            SetTurnEnabled(next, false);
+        }
+        else
+        {
+            contents.Items.AddRange(directory.Select(item => (object)item.Name).ToArray());
+            contents.SelectedIndex = Math.Max(0, Array.IndexOf(directory, plant));
+        }
+        contents.EndUpdate();
+    }
+
+    private void ShowSpecies(PlantSpecies species)
+    {
+        if (plant != species) stage = Math.Max(0, state.JournalStage(species));
+        plant = species;
         recorded = state.JournalStage(plant);
-        stage = Math.Max(0, recorded);
         category.Text = plant.IsCrop ? "结果作物" : "观赏植物";
         plantName.Text = plant.Name;
         scientificName.Text = plant.ScientificName;
         introduction.Text = plant.Introduction;
         growingNote.Text = plant.IsCrop ? "结果后移入果园  ·  每株最多 " + plant.FruitCapacity + " 颗" : "成熟后移入花园";
-        folio.Text = (index + 1).ToString("00") + "  /  " + PlantCatalog.All.Length.ToString("00");
-        SetTurnEnabled(previous, index > 0);
-        SetTurnEnabled(next, index < PlantCatalog.All.Length - 1);
+        folio.Text = (Array.IndexOf(PlantCatalog.All, plant) + 1).ToString("00") + "  /  " + PlantCatalog.All.Length.ToString("00");
+        SetTurnEnabled(previous, contents.SelectedIndex > 0);
+        SetTurnEnabled(next, contents.SelectedIndex < directory.Length - 1);
         ShowStage();
     }
 

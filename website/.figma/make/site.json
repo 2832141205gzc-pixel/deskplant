@@ -1,0 +1,12 @@
+{
+  "title": "DeskPlant — 把一小片花园搬到桌面",
+  "language": "zh-CN",
+  "description": "面向公众的 DeskPlant 中文介绍与体验网站，可试玩桌面盆栽、了解养护和收获玩法，并下载 Windows 应用与园丁指南。",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
@@ -7,21 +8,26 @@ using System.Windows.Forms;
 internal sealed class WarehousePage : Panel
 {
     private static readonly GrowingSpaceStyle Theme = GrowingSpaceStyle.Warehouse;
-    private const int Columns = 4, ColumnPitch = 178, RowHeight = 149, CardWidth = 166;
     private readonly PlantState state;
     private readonly PlantArtwork plantArt;
     private readonly FruitPileArtwork fruitArt;
-    private readonly Font nameFont, bodyFont;
-    private readonly Panel inventory;
+    private readonly Font nameFont, bodyFont, quantityFont;
     private readonly Label summary;
+    private readonly Button fruitTab, plantTab;
+    private readonly Panel inventory;
+    private readonly SpaceEmptyState empty;
+    private readonly List<InventoryTile> tiles = new List<InventoryTile>();
+    private bool showPlants, displayedPlants;
 
-    internal WarehousePage(PlantState state, PlantArtwork plantArt, FruitPileArtwork fruitArt, Font title, Font name, Font body, Action openShop)
+    internal WarehousePage(PlantState state, PlantArtwork plantArt, FruitPileArtwork fruitArt, Font title, Font section,
+                           Font name, Font body, Action<int> navigate, Action openOrders)
     {
         this.state = state;
         this.plantArt = plantArt;
         this.fruitArt = fruitArt;
-        nameFont = new Font(name.FontFamily, name.SizeInPoints * 96f / 72f, name.Style, GraphicsUnit.Pixel);
-        bodyFont = new Font(body.FontFamily, body.SizeInPoints * 96f / 72f, body.Style, GraphicsUnit.Pixel);
+        nameFont = name;
+        bodyFont = body;
+        quantityFont = section;
         Size = new Size(766, 610);
         Dock = DockStyle.Fill;
         BackColor = Theme.Canvas;
@@ -29,108 +35,155 @@ internal sealed class WarehousePage : Panel
         var banner = new SpaceBanner("仓库", "Warehouse", Theme, title, body);
         Controls.Add(banner);
         summary = banner.Summary;
-        var market = GardenWindow.MakeButton(this, new Rectangle(592, 156, 154, 33), "出售果实换金币", body, Theme);
-        market.Click += delegate { openShop(); };
-        inventory = new InventoryPanel { Bounds = new Rectangle(20, 198, 726, 395), AutoScroll = true,
-            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, AccessibleName = "仓库库存" };
-        inventory.Paint += PaintInventory;
-        inventory.Scroll += delegate { inventory.Invalidate(); };
+        fruitTab = GardenWindow.MakeButton(this, new Rectangle(20, 166, 104, 34), "果实库存", name, Theme);
+        plantTab = GardenWindow.MakeButton(this, new Rectangle(132, 166, 118, 34), "种出的植物", name, Theme);
+        fruitTab.Click += delegate { SelectShelf(false); };
+        plantTab.Click += delegate { SelectShelf(true); };
+        var market = GardenWindow.MakeButton(this, new Rectangle(598, 166, 148, 34), "出售果实换金币", name, Theme);
+        market.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        market.Click += delegate { navigate(GardenWindow.ShopSection); };
+        var orders = GardenWindow.MakeTonalButton(this, new Rectangle(478, 166, 112, 34), "果园订单", body, Theme);
+        orders.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        orders.Click += delegate { openOrders(); };
+
+        inventory = new SpaceRows("Warehouse", Theme, PlotLayout.RowPitch, PlotLayout.RowHeight, PlotLayout.ArtworkHeight, "仓库库存", true);
+        PlotLayout.ReflowOnResize(inventory, ArrangeShelf);
         Controls.Add(inventory);
+        empty = new SpaceEmptyState("Warehouse", Theme, section, body);
+        empty.Open += delegate { navigate(showPlants ? 0 : 1); };
+        Controls.Add(empty);
+        SelectShelf(false);
+    }
+
+    private void SelectShelf(bool plants)
+    {
+        showPlants = plants;
+        GardenWindow.SetFilterSelected(fruitTab, !plants, Theme);
+        GardenWindow.SetFilterSelected(plantTab, plants, Theme);
+        if (plants)
+            empty.SetContent("还没有收纳的植物", "观赏植物移入花园、果蔬移入果园后，这里会按品种汇总株数。", "查看花园");
+        else
+            empty.SetContent("果实架还是空的", "在果园采摘熟果后，就可以在这里查看数量，或把果实卖成金币。", "去果园采摘");
+        RefreshInventory();
     }
 
     internal void RefreshInventory()
     {
         if (!Visible || !IsHandleCreated) return;
-        var filled = PlantCatalog.All.Count(plant => state.CountOf(plant) > 0 || state.Plots.Any(plot => plot.Crop == plant));
-        var fruitCount = PlantCatalog.All.Count(plant => state.FruitOf(plant) > 0);
-        summary.Text = fruitCount + " 类果实  ·  " + filled + " 类植物";
-        int height = PlantStart(fruitCount) + RowHeight * Rows(filled);
-        inventory.AutoScrollMinSize = new Size(0, (int)(height * Math.Max(96, DesktopNative.GetDpiForWindow(Handle)) / 96f));
-        inventory.Invalidate();
-    }
-
-    private void PaintInventory(object sender, PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        var dpi = g.DpiX / 96f;
-        g.TranslateTransform(0, inventory.AutoScrollPosition.Y);
-        g.ScaleTransform(dpi, dpi);
-        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        var fruits = PlantCatalog.All.Where(plant => state.FruitOf(plant) > 0).ToArray();
-        DrawText(g, "果实库存", nameFont, Theme.Ink, new RectangleF(2, 0, 250, 29), ContentAlignment.MiddleLeft);
-        if (fruits.Length == 0) DrawEmpty(g, "去果园采摘成熟果实，收成会显示在这里。", 34, 136);
-        for (int i = 0; i < fruits.Length; i++)
-        {
-            var crop = fruits[i];
-            var quantity = state.FruitOf(crop);
-            float x = ColumnPitch * (i % Columns), y = 34 + RowHeight * (i / Columns);
-            DrawShelf(g, x, y);
-            fruitArt.Draw(g, crop, quantity, new RectangleF(x + 11, y + 4, CardWidth - 22, 79));
-            DrawText(g, crop.Name, nameFont, Theme.Ink, new RectangleF(x + 11, y + 96, CardWidth - 22, 20), ContentAlignment.MiddleLeft);
-            DrawText(g, quantity + " 个", bodyFont, Theme.Muted, new RectangleF(x + 11, y + 115, CardWidth - 22, 19), ContentAlignment.MiddleLeft);
-        }
-
-        int plantTop = PlantStart(fruits.Length);
-        DrawText(g, "种出的植物", nameFont, Theme.Ink, new RectangleF(2, plantTop - 34, 250, 29), ContentAlignment.MiddleLeft);
-        int index = 0;
+        var orchardCounts = state.Plots.GroupBy(plot => plot.Crop).ToDictionary(group => group.Key, group => group.LongCount());
+        var amounts = new Dictionary<PlantSpecies, long>();
+        decimal fruitTotal = 0;
+        long plantTotal = 0;
         foreach (var species in PlantCatalog.All)
         {
-            var amount = species.IsCrop ? state.Plots.Count(plot => plot.Crop == species) : state.CountOf(species);
-            if (amount == 0) continue;
-            float x = ColumnPitch * (index % Columns), y = plantTop + RowHeight * (index / Columns);
-            DrawShelf(g, x, y);
-            plantArt.Draw(g, species, species.FinalStage, new RectangleF(x + 27, y + 4, CardWidth - 54, 75), false);
-            DrawText(g, species.Name, nameFont, Theme.Ink, new RectangleF(x + 11, y + 96, CardWidth - 22, 20), ContentAlignment.MiddleLeft);
-            DrawText(g, (species.IsCrop ? "果园 · " : "花园 · ") + amount + " 株", bodyFont, Theme.Muted,
-                     new RectangleF(x + 11, y + 115, CardWidth - 22, 19), ContentAlignment.MiddleLeft);
-            index++;
+            long plants;
+            if (!orchardCounts.TryGetValue(species, out plants)) plants = 0;
+            if (!species.IsCrop) plants = state.CountOf(species);
+            long fruits = state.FruitOf(species);
+            fruitTotal += fruits;
+            plantTotal += plants;
+            long amount = showPlants ? plants : fruits;
+            if (amount > 0) amounts.Add(species, amount);
         }
-        if (index == 0) DrawEmpty(g, "收纳到花园或移入果园的植物会显示在这里。", plantTop, 97);
+        summary.Text = fruitTotal.ToString("N0") + " 个果实    /    " + plantTotal.ToString("N0") + " 株植物";
+        var stocked = PlantCatalog.All.Where(amounts.ContainsKey).ToArray();
+        if (displayedPlants != showPlants || !tiles.Select(tile => tile.Species).SequenceEqual(stocked))
+            BuildShelf(stocked);
+        foreach (var tile in tiles) tile.SetQuantity(amounts[tile.Species]);
+        inventory.Visible = stocked.Length != 0;
+        empty.Visible = stocked.Length == 0;
     }
 
-    private static int Rows(int count) { return Math.Max(1, (count + Columns - 1) / Columns); }
-    private static int PlantStart(int fruitCount) { return 77 + RowHeight * Rows(fruitCount); }
-
-    private static void DrawShelf(Graphics g, float x, float y)
+    private void BuildShelf(PlantSpecies[] stocked)
     {
-        var card = new RectangleF(x, y, CardWidth, 137);
-        GrowingSpaceStyle.FillRounded(g, card, 10, Theme.Surface);
-        using (var outline = GrowingSpaceStyle.Rounded(card, 10))
-        using (var edge = new Pen(Theme.Edge)) g.DrawPath(edge, outline);
-        var niche = new RectangleF(x + 6, y + 6, CardWidth - 12, 83);
-        using (var outline = GrowingSpaceStyle.Rounded(niche, 6))
-        using (var shade = new LinearGradientBrush(niche, Theme.SceneTop, Theme.SceneBottom, 90f)) g.FillPath(shade, outline);
-        var wood = new RectangleF(x + 6, y + 79, CardWidth - 12, 10);
-        using (var grain = new LinearGradientBrush(wood, Color.FromArgb(184, 134, 85), Color.FromArgb(140, 93, 57), 90f))
-            g.FillRectangle(grain, wood);
-        using (var light = new Pen(Color.FromArgb(216, 172, 124)))
-            g.DrawLine(light, x + 7, y + 80, x + CardWidth - 7, y + 80);
+        var scrollY = displayedPlants == showPlants ? -inventory.AutoScrollPosition.Y : 0;
+        displayedPlants = showPlants;
+        inventory.SuspendLayout();
+        inventory.AutoScrollPosition = Point.Empty;
+        foreach (var tile in tiles) tile.Dispose();
+        tiles.Clear();
+        float dpi = PlotLayout.DpiScale(this);
+        for (int i = 0; i < stocked.Length; i++)
+        {
+            var tile = new InventoryTile(stocked[i], showPlants, plantArt, fruitArt, quantityFont, nameFont, bodyFont, dpi);
+            inventory.Controls.Add(tile);
+            tiles.Add(tile);
+        }
+        ArrangeShelf();
+        inventory.ResumeLayout();
+        inventory.AutoScrollPosition = new Point(0, scrollY);
     }
 
-    private void DrawEmpty(Graphics g, string text, float y, float height)
+    private void ArrangeShelf()
     {
-        var bounds = new RectangleF(0, y, 700, height);
-        GrowingSpaceStyle.FillRounded(g, bounds, 10, Theme.Surface);
-        DrawText(g, text, bodyFont, Theme.Muted, bounds, ContentAlignment.MiddleCenter);
+        PlotLayout.Arrange(inventory, tiles, PlotLayout.RowPitch, PlotLayout.RowHeight);
     }
 
-    private static void DrawText(Graphics g, string text, Font font, Color color, RectangleF bounds, ContentAlignment alignment)
+    private sealed class InventoryTile : SpacePlot
     {
-        using (var brush = new SolidBrush(color))
-        using (var format = new StringFormat { LineAlignment = StringAlignment.Center,
-            Alignment = alignment == ContentAlignment.MiddleCenter ? StringAlignment.Center : StringAlignment.Near })
-            g.DrawString(text, font, brush, bounds, format);
-    }
+        internal readonly PlantSpecies Species;
+        private readonly bool plant;
+        private readonly PlantArtwork plantArt;
+        private readonly FruitPileArtwork fruitArt;
+        private readonly Font large, body;
+        private readonly Label amountLabel, noteLabel;
+        private readonly PictureBox illustration;
+        private readonly float scale;
+        private long amount;
 
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) { nameFont.Dispose(); bodyFont.Dispose(); }
-        base.Dispose(disposing);
-    }
+        internal InventoryTile(PlantSpecies species, bool plant, PlantArtwork plantArt, FruitPileArtwork fruitArt,
+                               Font large, Font name, Font body, float scale) : base(Theme)
+        {
+            Species = species;
+            this.plant = plant;
+            this.plantArt = plantArt;
+            this.fruitArt = fruitArt;
+            this.large = large;
+            this.body = body;
+            this.scale = scale;
+            Size = PlotLayout.Bounds(scale, 0, 0, 236, PlotLayout.RowHeight).Size;
+            illustration = new PictureBox { Bounds = PlotLayout.Bounds(scale, 14, 4, 201, 104),
+                BackColor = Color.Transparent, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, TabStop = false };
+            illustration.Paint += PaintIllustration;
+            Controls.Add(illustration);
+            GardenWindow.AddLabel(this, PlotLayout.Bounds(scale, 15, 119, 112, 24), species.Name, name, Theme.Ink).BackColor = Color.Transparent;
+            string note = plant ? (species.IsCrop ? "果园地块" : "花园花圃") : "每个 " + PlantState.FruitValue(species) + " 金币";
+            noteLabel = GardenWindow.AddLabel(this, PlotLayout.Bounds(scale, 15, 146, 100, 24), note, body, Theme.Muted);
+            noteLabel.BackColor = Color.Transparent;
+            amountLabel = GardenWindow.AddLabel(this, PlotLayout.Bounds(scale, 120, 119, 106, 24), "", large, Theme.Action, ContentAlignment.MiddleRight);
+            amountLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            amountLabel.BackColor = Color.Transparent;
+        }
 
-    private sealed class InventoryPanel : Panel
-    {
-        internal InventoryPanel() { DoubleBuffered = true; }
+        internal void SetQuantity(long quantity)
+        {
+            if (amount == quantity) return;
+            amount = quantity;
+            string text = amount.ToString("N0") + (plant ? " 株" : " 个");
+            bool longCount = text.Length > 10;
+            amountLabel.Font = longCount ? body : large;
+            var amountBounds = PlotLayout.Bounds(scale, longCount ? 15 : 120, longCount ? 146 : 119, 0, 24);
+            amountBounds.Width = ClientSize.Width - amountBounds.Left - (int)(14 * scale);
+            amountLabel.Bounds = amountBounds;
+            amountLabel.TextAlign = longCount ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleRight;
+            amountLabel.Text = text;
+            noteLabel.Location = PlotLayout.Bounds(scale, longCount ? 116 : 15, longCount ? 119 : 146, 0, 0).Location;
+            noteLabel.TextAlign = longCount ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+            illustration.Invalidate();
+        }
+
+        private void PaintIllustration(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            float scale = g.DpiX / 96f;
+            g.ScaleTransform(scale, scale);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float width = illustration.ClientSize.Width / scale;
+            using (var shadow = new SolidBrush(Color.FromArgb(65, 53, 32, 16)))
+                g.FillEllipse(shadow, width * .28f, 91, width * .44f, 9);
+            if (plant) plantArt.DrawPreview(g, Species, Species.FinalStage, new RectangleF(12, 3, width - 24, 95));
+            else fruitArt.Draw(g, Species, amount, new RectangleF(9, 6, width - 18, 97));
+        }
     }
 }

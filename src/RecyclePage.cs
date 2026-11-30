@@ -22,11 +22,13 @@ internal sealed class RecyclePage : Panel
         Size = new Size(710, 580);
         Dock = DockStyle.Fill;
         count = GardenWindow.AddLabel(this, new Rectangle(18, 13, 680, 31), "", name, Green);
-        GardenWindow.AddLabel(this, new Rectangle(18, 47, 680, 26), "植物会在这里保留 7 天，到期自动清理。恢复后继续原来的成长或结果倒计时。", body, Muted);
+        count.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        GardenWindow.AddLabel(this, new Rectangle(18, 47, 680, 26), "植物会在这里保留 7 天，到期自动清理。恢复后继续原来的成长或结果倒计时。", body, Muted)
+            .Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
         list = new ListView { Bounds = new Rectangle(18, 85, 474, 440), View = View.Details, FullRowSelect = true,
             MultiSelect = false, HideSelection = false, Font = body, ShowItemToolTips = true,
-            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left };
+            Anchor = GrowingSpaceStyle.ContentAnchor };
         list.Columns.Add("植物");
         list.Columns.Add("原位置");
         list.Columns.Add("到期时间");
@@ -35,10 +37,11 @@ internal sealed class RecyclePage : Panel
         Controls.Add(list);
 
         image = new PictureBox { Bounds = new Rectangle(517, 85, 157, 175), SizeMode = PictureBoxSizeMode.Zoom,
-            BackColor = Color.FromArgb(238, 242, 230), TabStop = false };
+            BackColor = Color.FromArgb(238, 242, 230), TabStop = false, Anchor = AnchorStyles.Top | AnchorStyles.Right };
         Controls.Add(image);
         details = GardenWindow.AddLabel(this, new Rectangle(513, 267, 165, 51), "选择一株植物", body, Muted, ContentAlignment.MiddleCenter);
         restore = GardenWindow.MakeButton(this, new Rectangle(525, 328, 141, 35), "恢复", body);
+        details.Anchor = restore.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         restore.Click += delegate
         {
             var selected = Selected;

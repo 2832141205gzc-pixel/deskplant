@@ -1,0 +1,211 @@
+@import 'tailwindcss';
+
+:root {
+  --cream-canvas: #f7f3ea;
+  --cream-card: #fcf9f2;
+  --cream-linen: #efe8da;
+  --pine-deep: #1e3f32;
+  --pine-hover: #295342;
+  --pine-mid: #3b6d57;
+  --pine-soft: #e4ece6;
+  --ink-primary: #1a2b23;
+  --ink-secondary: #485b51;
+  --ink-muted: #6c7c73;
+  --terracotta: #c66547;
+  --terracotta-hover: #ad5236;
+  --terracotta-soft: #f6e5dd;
+  --sun-gold: #d49b38;
+  --border-subtle: rgba(30, 63, 50, 0.12);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--cream-canvas);
+    color: var(--ink-primary);
+    font-family:
+      'Noto Sans SC',
+      'Plus Jakarta Sans',
+      'PingFang SC',
+      'Hiragino Sans GB',
+      'Microsoft YaHei',
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--cream-canvas);
+    color: var(--ink-primary);
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-editorial {
+    font-family:
+      'Noto Serif SC',
+      'Source Han Serif SC',
+      'Songti SC',
+      'STSong',
+      SimSun,
+      Georgia,
+      serif;
+  }
+
+  button:not(:disabled),
+  a[href] {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--terracotta);
+    outline-offset: 2px;
+  }
+}
+
+/* Subtle warm cream paper grain and sunlit atmosphere */
+.bg-paper-canvas {
+  background-color: var(--cream-canvas);
+  background-image:
+    radial-gradient(circle at 12% 8%, rgba(212, 155, 56, 0.08), transparent 42%),
+    radial-gradient(circle at 88% 18%, rgba(30, 63, 50, 0.05), transparent 40%);
+}
+
+.font-tabular {
+  font-family: 'Plus Jakarta Sans', 'Noto Sans SC', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Short, light interactive micro-animations for DeskPlant trial */
+@keyframes dp-water-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.75);
+  }
+  22% {
+    opacity: 0.95;
+    transform: translateY(-4px) scale(1);
+  }
+  78% {
+    opacity: 0.9;
+    transform: translateY(34px) scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(46px) scale(0.55);
+  }
+}
+
+@keyframes dp-water-ripple {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@keyframes dp-plant-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dp-coin-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes dp-pop-up {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-8px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.96);
+  }
+}
+
+@keyframes dp-berry-pick {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  40% {
+    opacity: 1;
+    transform: translate(6px, -16px) scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(24px, -36px) scale(0.5);
+  }
+}
+
+.animate-dp-drop-1 {
+  animation: dp-water-drop 640ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-dp-drop-2 {
+  animation: dp-water-drop 640ms cubic-bezier(0.22, 1, 0.36, 1) 90ms forwards;
+}
+
+.animate-dp-drop-3 {
+  animation: dp-water-drop 640ms cubic-bezier(0.22, 1, 0.36, 1) 170ms forwards;
+}
+
+.animate-dp-ripple {
+  animation: dp-water-ripple 580ms ease-out 180ms forwards;
+}
+
+.animate-dp-enter {
+  animation: dp-plant-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-dp-coin-float {
+  animation: dp-coin-float 2.2s ease-in-out infinite;
+}
+
+.animate-dp-pop {
+  animation: dp-pop-up 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-dp-berry-pick {
+  animation: dp-berry-pick 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 internal sealed class PlantSpecies
 {
@@ -42,14 +43,14 @@ internal sealed class PlantSpecies
     }
 }
 
-internal static class PlantCatalog
+internal static partial class PlantCatalog
 {
     internal static readonly PlantSpecies Jade = new PlantSpecies("jade", "玉树", "Crassula ovata",
         "玉树原产南部非洲。成对的椭圆叶片肥厚多汁，可以储存水分。随着植株长大，茎会逐渐木质化，形成像小树一样的冠形。",
         new[] { "幼苗", "成长中", "成熟" }, new[] { 0, 25, 100 }, .49,
         "DeskPlant.JadeSeedling", "DeskPlant.JadeYoung", "DeskPlant.JadePlant");
 
-    internal static readonly PlantSpecies[] All = {
+    internal static readonly PlantSpecies[] All = new[] {
         Jade,
         new PlantSpecies("snake", "虎尾兰", "Dracaena trifasciata",
             "虎尾兰的叶片直立如剑，横向深浅相间的斑纹像虎尾。新叶从基部抽出，有些栽培品种的叶缘还镶着一圈金边。",
@@ -84,10 +85,16 @@ internal static class PlantCatalog
         PlantSpecies.Crop("cherry-tomato", "矮生小番茄", "Solanum lycopersicum",
             "矮生小番茄株形紧凑，开黄色的星形小花。果实常成串挂在枝间，同一串上也能同时看到青果和熟果。",
             new[] { "幼苗", "展叶", "开花", "结果" }, new[] { 0, 25, 62, 100 }, .64, 50, 5, 3)
-    };
+    }.Concat(AdditionalSpecies()).ToArray();
 
     internal static PlantSpecies Find(string id)
     {
         return Array.Find(All, plant => plant.Id == id);
+    }
+
+    internal static bool Matches(PlantSpecies plant, string query)
+    {
+        return plant.Name.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0 ||
+               plant.ScientificName.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
     }
 }

@@ -3,6 +3,7 @@
   "plants": [
     {
       "id": "passion-fruit",
+      "fruitSize": 31, "slots": [[166,132],[107,147],[139,117]],
       "name": "鸡蛋果（紫皮百香果）",
       "alphaMin": 64,
       "parts": {
@@ -24,6 +25,7 @@
     },
     {
       "id": "pineapple",
+      "fruitSize": 77, "slots": [[128,111],[92,121],[163,118]],
       "name": "菠萝",
       "alphaMin": 9,
       "pickHeight": 0.51,
@@ -46,6 +48,7 @@
     },
     {
       "id": "blueberry",
+      "fruitSize": 25, "slots": [[108,111],[173,92],[130,121],[89,97],[158,132]],
       "name": "蓝莓",
       "alphaMin": 9,
       "parts": {
@@ -66,6 +69,7 @@
     },
     {
       "id": "strawberry",
+      "fruitSize": 29, "slots": [[112,149],[146,148],[83,156],[173,154]],
       "name": "草莓",
       "alphaMin": 9,
       "parts": {
@@ -87,6 +91,7 @@
     },
     {
       "id": "kumquat",
+      "fruitSize": 26, "slots": [[103,110],[169,94],[73,119],[142,129]],
       "alphaMin": 9,
       "parts": {
         "pot": {
@@ -243,6 +248,7 @@
     },
     {
       "id": "cherry-tomato",
+      "fruitSize": 26, "slots": [[136,94],[116,123],[158,121],[102,97],[136,148]],
       "alphaMin": 9,
       "parts": {
         "crown": {
@@ -324,6 +330,54 @@
         ],
         "width": 34
       }
+    },
+    {
+      "id": "lemon",
+      "alphaMin": 16, "fruitSize": 28, "slots": [[99,125],[160,118],[126,87],[74,104]],
+      "parts": { "crown": {"crop":[0,0,294,188],"pivot":[0.497,1]} },
+      "orchardCrown": {"part":"crown","at":[128,174],"width":194}
+    },
+    {
+      "id": "fig",
+      "alphaMin": 16, "fruitSize": 27, "slots": [[94,111],[145,128],[164,99],[120,97]],
+      "parts": { "crown": {"crop":[0,0,300,193],"pivot":[0.515,1]} },
+      "orchardCrown": {"part":"crown","at":[128,174],"width":194}
+    },
+    {
+      "id": "pomegranate",
+      "alphaMin": 16, "fruitSize": 34, "slots": [[102,136],[156,108],[119,83]],
+      "parts": { "crown": {"crop":[0,0,297,197],"pivot":[0.505,1]} },
+      "orchardCrown": {"part":"crown","at":[128,174],"width":194}
+    },
+    {
+      "id": "apple",
+      "alphaMin": 16, "fruitSize": 32, "slots": [[81,130],[152,129],[109,102],[162,88]],
+      "parts": { "crown": {"crop":[0,0,293,197],"pivot":[0.536,1]} },
+      "orchardCrown": {"part":"crown","at":[128,174],"width":194}
+    },
+    {
+      "id": "bell-pepper",
+      "alphaMin": 16, "fruitSize": 31, "slots": [[91,114],[151,129],[165,91],[116,95]],
+      "parts": { "crown": {"crop":[0,0,265,196],"pivot":[0.498,1]} },
+      "orchardCrown": {"part":"crown","at":[128,174],"width":194}
+    },
+    {
+      "id": "eggplant",
+      "alphaMin": 16, "fruitSize": 38, "slots": [[86,122],[148,133],[170,106]],
+      "parts": { "crown": {"crop":[0,0,300,189],"pivot":[0.485,1]} },
+      "orchardCrown": {"part":"crown","at":[128,174],"width":194}
+    },
+    {
+      "id": "raspberry",
+      "alphaMin": 16, "fruitSize": 23, "slots": [[84,128],[143,116],[167,102],[105,93],[127,142]],
+      "parts": { "crown": {"crop":[0,0,290,195],"pivot":[0.5,1]} },
+      "orchardCrown": {"part":"crown","at":[128,174],"width":194}
+    },
+    {
+      "id": "pear",
+      "alphaMin": 16, "fruitSize": 31, "slots": [[87,107],[140,134],[167,113]],
+      "parts": { "crown": {"crop":[0,0,286,194],"pivot":[0.503,1]} },
+      "orchardCrown": {"part":"crown","at":[128,174],"width":194}
     }
   ]
 }

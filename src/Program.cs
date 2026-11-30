@@ -3,6 +3,9 @@ using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyVersion("0.9.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.9.0.0")]
+
 internal static class AppEdition
 {
 #if DESKPLANT_TEST

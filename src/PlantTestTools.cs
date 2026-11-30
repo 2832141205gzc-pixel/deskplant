@@ -7,7 +7,7 @@ internal sealed partial class PlantState
 {
     internal bool TestPlaceDesktop(PlantSpecies species, int stage, DateTime now)
     {
-        if (species == null || stage < 0 || stage > species.FinalStage) return false;
+        if (IsDisplaying || species == null || stage < 0 || stage > species.FinalStage) return false;
         return SaveTransfer(delegate
         {
             if (Active != null) PutDesktopInBin(now);
@@ -17,6 +17,7 @@ internal sealed partial class PlantState
             var progress = stage == species.FinalStage ? 100 : (species.Milestones[stage] + species.Milestones[stage + 1]) * .5;
             growthHours = stage == 0 ? 0 : HoursToMaturity * progress / 100;
             measuredAt = now;
+            StartAlbumRecord(now);
             Unlock(species, stage);
         });
     }

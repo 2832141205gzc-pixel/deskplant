@@ -25,7 +25,8 @@ internal sealed class CoinShopPage : Panel
         var banner = new SpaceBanner("金币商店", "Warehouse", Theme, title, body);
         Controls.Add(banner);
         balance = banner.Summary;
-        var trade = new Panel { Bounds = new Rectangle(20, 161, 726, 128), BackColor = Theme.Surface };
+        var trade = new Panel { Bounds = new Rectangle(20, 161, 726, 128), BackColor = Theme.Surface,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
         Controls.Add(trade);
         GardenWindow.AddLabel(trade, new Rectangle(14, 7, 149, 26), "出售果实", name, Theme.Ink);
         crop = new ComboBox { Bounds = new Rectangle(14, 39, 175, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = body, AccessibleName = "出售品种" };
@@ -36,27 +37,45 @@ internal sealed class CoinShopPage : Panel
         maximum = GardenWindow.MakeButton(trade, new Rectangle(347, 37, 72, 29), "全部", body, Theme);
         maximum.Click += delegate { quantity.Value = quantity.Maximum; };
         sell = GardenWindow.MakeButton(trade, new Rectangle(573, 37, 136, 29), "出售换金币", body, Theme);
+        sell.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         sell.Click += delegate { Sell(); };
         quote = GardenWindow.AddLabel(trade, new Rectangle(14, 70, 688, 23), "", body, Theme.Muted);
         feedback = GardenWindow.AddLabel(trade, new Rectangle(14, 94, 688, 26), "", body, Theme.Ink);
 
+        quote.Anchor = feedback.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         var goods = new Panel { Bounds = new Rectangle(20, 306, 726, 285), AutoScroll = true,
             Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
         Controls.Add(goods);
+        var cards = new Panel[Decoration.All.Length];
         for (int i = 0; i < Decoration.All.Length; i++)
         {
             var item = Decoration.All[i];
-            var card = new Panel { Bounds = new Rectangle(236 * (i % 3), 142 * (i / 3), 224, 132), BackColor = Theme.Surface };
+            var card = new Panel { Size = new Size(224, 132), BackColor = Theme.Surface };
+            cards[i] = card;
             goods.Controls.Add(card);
             var image = item.Resource == null ? artwork.Preview(PlantCatalog.Jade, PlantCatalog.Jade.FinalStage, new Size(180, 140)) : LoadPicture(item);
-            pictures[i] = new PictureBox { Bounds = new Rectangle(16, 6, 192, 66), Image = image, SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = item.Name };
+            pictures[i] = new PictureBox { Bounds = new Rectangle(16, 6, 192, 66), Image = image, SizeMode = PictureBoxSizeMode.Zoom,
+                AccessibleName = item.Name, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             card.Controls.Add(pictures[i]);
-            GardenWindow.AddLabel(card, new Rectangle(11, 72, 202, 23), item.Name, name, Theme.Ink, ContentAlignment.MiddleCenter);
+            GardenWindow.AddLabel(card, new Rectangle(11, 72, 202, 23), item.Name, name, Theme.Ink, ContentAlignment.MiddleCenter)
+                .Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             var action = GardenWindow.MakeButton(card, new Rectangle(20, 98, 184, 27), "", body, Theme);
+            action.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             action.AccessibleName = item.Name;
             action.Click += delegate { BuyOrEquip(item); };
             actions[i] = action;
         }
+        PlotLayout.ReflowOnResize(goods, delegate { PlotLayout.Arrange(goods, cards, 142, 132, 10); });
+        PlotLayout.Arrange(goods, cards, 142, 132, 10);
+        PlotLayout.ReflowOnResize(this, delegate
+        {
+            float scale = PlotLayout.DpiScale(this);
+            bool compact = Height < 470 * scale;
+            banner.Height = (int)((compact ? 107 : 132) * scale);
+            trade.Top = (int)((compact ? 136 : 161) * scale);
+            int top = (int)((compact ? 273 : 306) * scale);
+            goods.SetBounds(goods.Left, top, goods.Width, Height - top - (int)(19 * scale));
+        });
         crop.SelectedIndexChanged += delegate { RefreshTrade(); };
         quantity.ValueChanged += delegate { UpdateQuote(); };
         crop.SelectedIndex = Math.Max(0, Array.FindIndex(crops, plant => state.FruitOf(plant) > 0));
@@ -64,6 +83,13 @@ internal sealed class CoinShopPage : Panel
     }
 
     private PlantSpecies SelectedCrop { get { return crop.SelectedIndex < 0 ? null : crops[crop.SelectedIndex]; } }
+
+    internal void SelectStockedCrop()
+    {
+        if (SelectedCrop != null && state.FruitOf(SelectedCrop) > 0) return;
+        int first = Array.FindIndex(crops, plant => state.FruitOf(plant) > 0);
+        if (first >= 0) crop.SelectedIndex = first;
+    }
 
     internal void RefreshShop()
     {

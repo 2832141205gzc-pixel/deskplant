@@ -66,6 +66,22 @@ internal sealed class PlantArtwork : IDisposable
         DrawFrame(graphics, sprites.Images[stage], sprites.FrameBounds[stage], area);
     }
 
+    internal void DrawInGround(Graphics graphics, PlantSpecies species, RectangleF area, bool animate)
+    {
+        var sprites = GetSprites(species);
+        var full = sprites.SharedBounds;
+        // The row just above the rim belongs to the foliage. Align that cut with the soil.
+        float foliageHeight = full.Height * (float)(species.FoliageBottom - .018);
+        float scale = Math.Min(area.Width / full.Width, area.Height / foliageHeight);
+        var width = full.Width * scale;
+        var height = full.Height * scale;
+        var destination = new RectangleF(area.X + (area.Width - width) / 2, area.Bottom - foliageHeight * scale, width, height);
+        var previous = graphics.Save();
+        graphics.SetClip(area, CombineMode.Intersect);
+        Draw(graphics, species, species.FinalStage, destination, animate);
+        graphics.Restore(previous);
+    }
+
     internal PointF SoilPosition(PlantSpecies species, RectangleF area)
     {
         var destination = Fit(GetSprites(species).SharedBounds, area);

@@ -8,39 +8,51 @@ using System.Windows.Forms;
 internal sealed class GardenWindow : Form
 {
     internal const int JournalSection = 4, ShopSection = 5, TestSection = 6;
+    private static readonly Size CompactClientSize = new Size(640, 480);
     private static readonly GrowingSpaceStyle Theme = GrowingSpaceStyle.Garden;
     private static readonly Color Green = Color.FromArgb(34, 81, 63);
     private static readonly Color Muted = Color.FromArgb(81, 100, 88);
     private readonly PlantState state;
-    private readonly Label count, empty, current, overview;
+    private readonly Label count, current, overview, wordmark, titleBadge;
+    private readonly SpaceEmptyState empty;
     private readonly Button archive;
-    private readonly Panel fieldView, seedView, shelf;
+    private readonly Panel fieldView, seedView, shelf, seedShelf;
+    private readonly Button[] seedFilters = new Button[3];
+    private readonly TextBox seedSearch;
+    private readonly Label noSeeds;
+    private int seedCategory;
     private readonly PlantArtwork artwork;
     private readonly Action<PlantSpecies> uprootGarden;
     private readonly PlantSpecies[] ornamentals = PlantCatalog.All.Where(plant => !plant.IsCrop).ToArray();
     private readonly List<GardenPreview> previews = new List<GardenPreview>();
+    private readonly List<Button> displayButtons = new List<Button>();
     private int[] plotted = new int[0];
     private readonly Button[] seeds = new Button[PlantCatalog.All.Length];
     private readonly Panel[] pages;
     private readonly Button[] navigation;
     private int sectionIndex;
     private readonly OrchardPage orchard;
+    private readonly OrchardOrdersPage orders;
     private readonly WarehousePage warehouse;
     private readonly RecyclePage recycle;
     private readonly PlantJournalPage journal;
+    private readonly PlantTitlesPage titles;
+    private readonly PlantAlbumPage album;
+    private readonly Panel[] journalViews;
+    private readonly Button[] journalTabs = new Button[3];
+    private int journalTab;
     private readonly CoinShopPage shop;
     internal event Action DecorationChanged;
+    internal event Action DisplayChanged;
 #if DESKPLANT_TEST
     private readonly TestToolsPage testTools;
     internal event Action TestChanged;
 #endif
-    private readonly CropArtwork cropArt;
-    private readonly FruitPileArtwork fruitArt = new FruitPileArtwork();
-    private readonly System.Collections.Generic.List<Image> pictures = new System.Collections.Generic.List<Image>();
     private readonly Timer timer = new Timer { Interval = 5000 };
     private readonly Timer motionTimer = new Timer { Interval = PlantSway.FrameInterval };
     private readonly ContextMenuStrip settingsMenu = new ContextMenuStrip();
     private readonly Font titleFont = new Font("Microsoft YaHei UI", 23, FontStyle.Bold);
+    private readonly Font sectionFont = new Font("Microsoft YaHei UI", 13, FontStyle.Bold);
     private readonly Font nameFont = new Font("Microsoft YaHei UI", 10, FontStyle.Bold);
     private readonly Font bodyFont = new Font("Microsoft YaHei UI", 9);
     private readonly Image gardenBed = GrowingSpaceStyle.LoadArt("GardenBed");
@@ -48,27 +60,30 @@ internal sealed class GardenWindow : Form
 
     internal GardenWindow(PlantState state, PlantArtwork artwork, Action archivePlant, Action<PlantSpecies> sowPlant,
                           Action<bool> changeMotion, Action<OrchardPlot> harvest, Action<bool> setAuto,
-                          Action<PlantSpecies> uprootGarden, Action<OrchardPlot> uprootPlot, Action<RecycledPlant> restore)
+                          Action<PlantSpecies> uprootGarden, Action<OrchardPlot> uprootPlot, Action<RecycledPlant> restore,
+                          CropArtwork cropArt, FruitPileArtwork fruitArt)
     {
         this.state = state;
         this.artwork = artwork;
         this.uprootGarden = uprootGarden;
-        cropArt = new CropArtwork(fruitArt);
 #if DESKPLANT_TEST
         Text = "我的种植空间 · 测试版";
 #else
         Text = "我的种植空间";
 #endif
         StartPosition = FormStartPosition.Manual;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = MinimizeBox = false;
+        FormBorderStyle = FormBorderStyle.Sizable;
+        MinimizeBox = false;
         ShowInTaskbar = false;
         BackColor = Theme.Canvas;
         ClientSize = new Size(766, 664);
         var strip = new Panel { Bounds = new Rectangle(0, 0, 766, 54), BackColor = GrowingSpaceStyle.Navigation,
                                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
         Controls.Add(strip);
-        AddLabel(strip, new Rectangle(20, 8, 137, 38), "DeskPlant", nameFont, GrowingSpaceStyle.NavigationInk);
+        wordmark = AddLabel(strip, new Rectangle(20, 8, 102, 38), "DeskPlant", nameFont, GrowingSpaceStyle.NavigationInk);
+        titleBadge = AddLabel(strip, new Rectangle(20, 27, 110, 20), "", bodyFont, GrowingSpaceStyle.NavigationSelection);
+        titleBadge.AutoEllipsis = true;
+        titleBadge.AccessibleName = "当前佩戴称号";
         var deck = new Panel { Bounds = new Rectangle(0, 54, 766, 610), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
         Controls.Add(deck);
 #if DESKPLANT_TEST
@@ -83,26 +98,55 @@ internal sealed class GardenWindow : Form
             var index = i;
             pages[i] = new Panel { Size = new Size(766, 610), Dock = DockStyle.Fill, BackColor = Theme.Canvas, Visible = i == 0 };
             deck.Controls.Add(pages[i]);
-            var button = MakeButton(strip, new Rectangle(132 + 88 * i, 10, 82, 34), sections[i], nameFont);
+            var button = MakeButton(strip, new Rectangle(132 + 88 * i, 10, 82, 34), sections[i], nameFont, Theme);
             button.AccessibleRole = AccessibleRole.PageTab;
             button.Click += delegate { SelectSection(index); };
             navigation[i] = button;
         }
+        strip.SizeChanged += delegate { LayoutNavigation(strip); UpdateTitleBadge(); };
+        LayoutNavigation(strip);
+        UpdateTitleBadge();
         UpdateNavigation();
-        orchard = new OrchardPage(state, cropArt, titleFont, bodyFont, nameFont, harvest, setAuto, uprootPlot);
-        warehouse = new WarehousePage(state, artwork, fruitArt, titleFont, nameFont, bodyFont, delegate { SelectSection(ShopSection); });
+        orchard = new OrchardPage(state, cropArt, titleFont, sectionFont, bodyFont, nameFont, harvest, setAuto, uprootPlot,
+            delegate { SelectSection(0, true); FilterSeeds(2); }, delegate { ShowOrders(true); },
+            plot => FinishDisplayTransfer(state.MoveOrchardToDesktop(plot, DateTime.UtcNow)));
+        orders = new OrchardOrdersPage(state, fruitArt, titleFont, nameFont, bodyFont, delegate { ShowOrders(false); },
+            delegate { SelectSection(ShopSection); shop.SelectStockedCrop(); }, delegate { warehouse.RefreshInventory(); });
+        orders.Hide();
+        warehouse = new WarehousePage(state, artwork, fruitArt, titleFont, sectionFont, nameFont, bodyFont, section =>
+        {
+            SelectSection(section);
+            if (section == ShopSection) shop.SelectStockedCrop();
+        }, delegate { ShowOrders(true); });
         recycle = new RecyclePage(state, artwork, bodyFont, nameFont, restore);
         journal = new PlantJournalPage(state, artwork, titleFont, nameFont, bodyFont);
+        titles = new PlantTitlesPage(state, artwork, titleFont, nameFont, bodyFont, UpdateTitleBadge);
+        album = new PlantAlbumPage(state, artwork, titleFont, nameFont, bodyFont);
         shop = new CoinShopPage(state, artwork, titleFont, nameFont, bodyFont);
         shop.Changed += delegate
         {
             warehouse.RefreshInventory();
+            if (orders.Visible) orders.RefreshOrders();
             if (DecorationChanged != null) DecorationChanged();
         };
         pages[1].Controls.Add(orchard);
+        pages[1].Controls.Add(orders);
         pages[2].Controls.Add(warehouse);
         pages[3].Controls.Add(recycle);
-        pages[JournalSection].Controls.Add(journal);
+        var journalBody = new Panel { Bounds = new Rectangle(0, 48, 766, 562), Anchor = GrowingSpaceStyle.ContentAnchor };
+        pages[JournalSection].Controls.Add(journalBody);
+        journalViews = new Panel[] { journal, titles, album };
+        var journalNames = new[] { "植物图鉴", "图鉴称号", "盆栽相册" };
+        for (int i = 0; i < journalViews.Length; i++)
+        {
+            int index = i;
+            journalViews[i].Visible = i == 0;
+            journalBody.Controls.Add(journalViews[i]);
+            journalTabs[i] = MakeTonalButton(pages[JournalSection], new Rectangle(20 + 103 * i, 8, 95, 33), journalNames[i], bodyFont, Theme);
+            journalTabs[i].AccessibleRole = AccessibleRole.PageTab;
+            journalTabs[i].Click += delegate { SelectJournalTab(index); };
+            SetFilterSelected(journalTabs[i], i == 0, Theme);
+        }
         pages[ShopSection].Controls.Add(shop);
 #if DESKPLANT_TEST
         testTools = new TestToolsPage(state, bodyFont, nameFont, delegate { if (TestChanged != null) TestChanged(); });
@@ -116,10 +160,15 @@ internal sealed class GardenWindow : Form
         var banner = new SpaceBanner("花园", "Garden", Theme, titleFont, bodyFont);
         fieldView.Controls.Add(banner);
         count = banner.Summary;
-        overview = AddLabel(fieldView, new Rectangle(20, 158, 433, 30), "", bodyFont, Theme.Muted);
-        var chooseSeeds = MakeButton(fieldView, new Rectangle(463, 156, 82, 34), "选种", bodyFont, Theme);
+        AddLabel(fieldView, new Rectangle(22, 156, 260, 27), "我的花圃", sectionFont, Theme.Ink);
+        overview = AddLabel(fieldView, new Rectangle(23, 183, 407, 21), "", bodyFont, Theme.Muted);
+        overview.AutoEllipsis = true;
+        overview.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        var chooseSeeds = MakeButton(fieldView, new Rectangle(649, 166, 97, 34), "选种", nameFont, Theme);
+        chooseSeeds.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         chooseSeeds.Click += delegate { ShowSeeds(true); };
-        var settings = MakeTonalButton(fieldView, new Rectangle(668, 156, 78, 34), "设置", bodyFont, Theme);
+        var settings = MakeTonalButton(fieldView, new Rectangle(562, 166, 78, 34), "设置", bodyFont, Theme);
+        settings.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         settings.AccessibleName = "花园设置";
         var dynamicItem = new ToolStripMenuItem("动态效果", null, delegate { changeMotion(true); });
         var staticItem = new ToolStripMenuItem("静态效果", null, delegate { changeMotion(false); });
@@ -130,39 +179,65 @@ internal sealed class GardenWindow : Form
             staticItem.Checked = !state.MotionEnabled;
         };
         settings.Click += delegate { settingsMenu.Show(settings, new Point(settings.Width, settings.Height), ToolStripDropDownDirection.BelowLeft); };
-        empty = AddLabel(fieldView, new Rectangle(20, 202, 726, 152),
-            "花园还空着\n盆栽成熟后，选择「移入花园」。", nameFont, Theme.Muted, ContentAlignment.MiddleCenter);
-        empty.BackColor = Theme.Surface;
-        shelf = new Panel { Bounds = new Rectangle(20, 202, 726, 391), AutoScroll = true,
-                            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+        empty = new SpaceEmptyState("Garden", Theme, sectionFont, bodyFont);
+        empty.SetContent("花圃里还没有植物", "在桌面养大一株观赏植物，成熟后点「移入花园」，就能在这里看到它。", "浏览观赏植物");
+        empty.Open += delegate { ShowSeeds(true); FilterSeeds(1); };
+        fieldView.Controls.Add(empty);
+        shelf = new SpaceRows("Garden", Theme, PlotLayout.RowPitch, PlotLayout.RowHeight, PlotLayout.ArtworkHeight, "花园地块");
         fieldView.Controls.Add(shelf);
-        archive = MakeTonalButton(fieldView, new Rectangle(554, 156, 105, 34), "移入花园", bodyFont, Theme);
+        PlotLayout.ReflowOnResize(shelf, ArrangeGardenPlots);
+        archive = MakeButton(fieldView, new Rectangle(448, 166, 105, 34), "移入花园", nameFont, Theme);
+        archive.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         archive.Click += delegate { archivePlant(); };
 
         var seedBanner = new SpaceBanner("选择下一株", "Garden", Theme, titleFont, bodyFont);
         seedView.Controls.Add(seedBanner);
         current = seedBanner.Summary;
-        var back = MakeTonalButton(seedView, new Rectangle(624, 156, 122, 34), "返回花园", bodyFont, Theme);
+        var back = MakeTonalButton(seedView, new Rectangle(631, 166, 115, 34), "返回花园", bodyFont, Theme);
+        back.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         back.Click += delegate { ShowSeeds(false); };
-        var seedShelf = new Panel { Bounds = new Rectangle(20, 202, 726, 391), AutoScroll = true,
-                                 Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+        var categories = new[] { "全部", "观赏植物", "果蔬作物" };
+        for (int i = 0; i < categories.Length; i++)
+        {
+            int filter = i;
+            seedFilters[i] = MakeTonalButton(seedView, new Rectangle(20 + i * 97, 166, 91, 34), categories[i], bodyFont, Theme);
+            seedFilters[i].Click += delegate { FilterSeeds(filter); };
+        }
+        AddLabel(seedView, new Rectangle(319, 166, 65, 34), "搜索品种", bodyFont, Theme.Ink);
+        seedSearch = new TextBox { Bounds = new Rectangle(386, 171, 216, 26), Font = nameFont,
+            BackColor = Theme.Surface, ForeColor = Theme.Ink, AccessibleName = "搜索品种名称或学名", MaxLength = 80,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+        seedView.Controls.Add(seedSearch);
+        seedShelf = new Panel { Bounds = GrowingSpaceStyle.ContentBounds, AutoScroll = true, Anchor = GrowingSpaceStyle.ContentAnchor };
         seedView.Controls.Add(seedShelf);
+        noSeeds = AddLabel(seedShelf, new Rectangle(0, 12, 720, 54), "未找到符合条件的品种。", bodyFont, Theme.Muted,
+            ContentAlignment.MiddleCenter);
+        noSeeds.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        noSeeds.Visible = false;
 
         for (int i = 0; i < PlantCatalog.All.Length; i++)
         {
             var species = PlantCatalog.All[i];
-            var card = new Panel { Bounds = new Rectangle(236 * (i % 3), 91 * (i / 3), 226, 79), BackColor = Theme.Surface };
+            var card = new Panel { Bounds = new Rectangle(236 * (i % 3), 115 * (i / 3), 226, 104), BackColor = Theme.Surface };
             seedShelf.Controls.Add(card);
-            AddPicture(card, artwork.Preview(species, 0, new Size(96, 116)), new Rectangle(5, 7, 58, 63));
-            AddLabel(card, new Rectangle(68, 4, 148, 22), species.Name, nameFont, Theme.Ink);
+            var preview = new PictureBox { Bounds = new Rectangle(6, 12, 70, 80), TabStop = false };
+            preview.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                artwork.DrawPreview(e.Graphics, species, species.FinalStage, preview.ClientRectangle);
+            };
+            card.Controls.Add(preview);
+            AddLabel(card, new Rectangle(82, 9, 138, 24), species.Name, nameFont, Theme.Ink);
             var stages = species.StageNames.Length + " 个阶段";
-            AddLabel(card, new Rectangle(68, 25, 138, 19), species.IsCrop ? stages + " · 最多 " + species.FruitCapacity + " 颗" :
+            AddLabel(card, new Rectangle(82, 36, 140, 21), species.IsCrop ? stages + " · " + species.FruitCapacity + " 颗/株" :
                 stages, bodyFont, Theme.Muted);
-            var seed = MakeButton(card, new Rectangle(69, 46, 91, 24), "种下", bodyFont, Theme);
+            var seed = MakeButton(card, new Rectangle(83, 67, 84, 27), "种下", bodyFont, Theme);
             seed.Click += delegate { sowPlant(species); };
             seed.AccessibleName = "种下" + species.Name;
             seeds[i] = seed;
         }
+        seedSearch.TextChanged += delegate { FilterSeeds(seedCategory); };
+        PlotLayout.ReflowOnResize(seedShelf, delegate { if (seedView.Visible) FilterSeeds(seedCategory, false); });
 
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -171,11 +246,29 @@ internal sealed class GardenWindow : Form
         RefreshGarden();
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        SetMinimumSize(PlotLayout.DpiScale(this));
+    }
+
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == DesktopNative.DpiChanged && MinimumSize.Width != 0)
+            SetMinimumSize((message.WParam.ToInt32() & 0xFFFF) / 96f);
+        base.WndProc(ref message);
+    }
+
+    private void SetMinimumSize(float scale)
+    {
+        MinimumSize = SizeFromClientSize(PlotLayout.Bounds(scale, 0, 0, CompactClientSize.Width, CompactClientSize.Height).Size);
+    }
+
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
         var screen = Screen.FromControl(Owner ?? this).WorkingArea;
-        if (Height > screen.Height) Height = screen.Height;
+        Size = new Size(Math.Min(Width, screen.Width), Math.Min(Height, screen.Height));
         Location = new Point(screen.Left + Math.Max(0, (screen.Width - Width) / 2),
                              screen.Top + Math.Max(0, (screen.Height - Height) / 2));
         timer.Start();
@@ -184,7 +277,7 @@ internal sealed class GardenWindow : Form
 
     protected override bool ProcessCmdKey(ref Message message, Keys keyData)
     {
-        if (sectionIndex == JournalSection && (keyData == Keys.PageUp || keyData == Keys.PageDown) && !journal.DirectoryOpen)
+        if (sectionIndex == JournalSection && journalTab == 0 && (keyData == Keys.PageUp || keyData == Keys.PageDown) && !journal.DirectoryOpen)
         {
             journal.TurnPage(keyData == Keys.PageUp ? -1 : 1);
             return true;
@@ -212,19 +305,24 @@ internal sealed class GardenWindow : Form
         {
             SetActionEnabled(seeds[i], canSow, Theme);
         }
+        foreach (var button in displayButtons) SetActionEnabled(button, canSow, Theme);
         empty.Visible = total == 0;
         shelf.Visible = total > 0;
-        count.Text = total + " 块地  ·  " + counts.Count(amount => amount > 0) + " 个品种";
+        count.Text = total.ToString("N0") + " 株植物    /    " + counts.Count(amount => amount > 0) + " 个品种";
         archive.Visible = reading.Mature;
-        archive.Text = reading.Species != null && reading.Species.IsCrop ? "移入果园" : "移入花园";
-        overview.Text = current.Text = reading.Species == null ? "选一个品种，开始种下一株。" :
+        archive.Text = state.TransferCaption;
+        overview.Text = canSow ? "桌面空着，可以选种或移入一株成熟植物。" :
+            state.IsDisplaying ? "桌面观赏  ·  " + reading.Species.Name :
             "桌面盆栽  ·  " + reading.Species.Name + "  ·  " + reading.StageName + "  " + reading.ProgressText;
+        current.Text = canSow ? "花盆已就绪，选一个品种开始种植。" :
+            state.IsDisplaying ? "把桌面的观赏植物移回后，可以种下一株。" : "桌面正在养" + reading.Species.Name + "，移栽或铲除后可种下一株。";
         motionTimer.Enabled = fieldView.Visible && state.MotionEnabled && total > 0;
         RefreshPreviews();
         orchard.RefreshPlots();
+        if (orders.Visible) orders.RefreshOrders();
         warehouse.RefreshInventory();
         RefreshRecycle();
-        if (sectionIndex == JournalSection) journal.RefreshJournal();
+        if (sectionIndex == JournalSection) RefreshJournalTab();
         if (sectionIndex == ShopSection && shop.Visible) shop.RefreshShop();
 #if DESKPLANT_TEST
         testTools.RefreshTools();
@@ -250,7 +348,49 @@ internal sealed class GardenWindow : Form
             UpdateNavigation();
         }
         if (section == 0) ShowSeeds(chooseSeed);
-        else RefreshGarden();
+        else
+        {
+            if (section == 1) ShowOrders(false);
+            RefreshGarden();
+        }
+    }
+
+    private void ShowOrders(bool open)
+    {
+        if (open && sectionIndex != 1) SelectSection(1);
+        orchard.Visible = !open;
+        orders.Visible = open;
+        if (open) orders.RefreshOrders();
+    }
+
+    private void SelectJournalTab(int index)
+    {
+        journalViews[journalTab].Hide();
+        journalTab = index;
+        journalViews[journalTab].Show();
+        for (int i = 0; i < journalTabs.Length; i++) SetFilterSelected(journalTabs[i], i == journalTab, Theme);
+        RefreshJournalTab();
+    }
+
+    private void RefreshJournalTab()
+    {
+        if (journalTab == 0) journal.RefreshJournal();
+        else
+        {
+            state.RecordGrowth(DateTime.UtcNow);
+            if (journalTab == 1) titles.RefreshTitles();
+            else album.RefreshAlbum();
+        }
+    }
+
+    private void UpdateTitleBadge()
+    {
+        var title = state.EquippedTitle;
+        float scale = wordmark.Parent.Height / 54f;
+        wordmark.Bounds = title == null ? PlotLayout.Bounds(scale, 20, 8, 102, 38) : PlotLayout.Bounds(scale, 20, 5, 102, 24);
+        titleBadge.Bounds = PlotLayout.Bounds(scale, 20, 28, 110, 20);
+        titleBadge.Text = title == null ? "" : title.Name;
+        titleBadge.Visible = title != null;
     }
 
     private void UpdateNavigation()
@@ -267,45 +407,111 @@ internal sealed class GardenWindow : Form
         }
     }
 
+    private void LayoutNavigation(Panel strip)
+    {
+        float scale = strip.Height / 54f;
+        int start = (int)(132 * scale);
+        int available = Math.Min((int)(88 * navigation.Length * scale), strip.Width - start - (int)(16 * scale));
+        for (int i = 0; i < navigation.Length; i++)
+        {
+            int left = start + i * available / navigation.Length;
+            int right = start + (i + 1) * available / navigation.Length - (int)(6 * scale);
+            navigation[i].SetBounds(left, (int)(10 * scale), Math.Max(1, right - left), (int)(34 * scale));
+        }
+    }
+
     private void ShowSeeds(bool open)
     {
         fieldView.Visible = !open;
         seedView.Visible = open;
+        if (open)
+        {
+            seedSearch.Text = "";
+            FilterSeeds(0);
+        }
         RefreshGarden();
+    }
+
+    private void FilterSeeds(int filter, bool resetScroll = true)
+    {
+        seedCategory = filter;
+        var query = seedSearch.Text.Trim();
+        var matches = PlantCatalog.All.Select(plant =>
+            (filter == 0 || (filter == 2) == plant.IsCrop) && PlantCatalog.Matches(plant, query)).ToArray();
+        seedShelf.SuspendLayout();
+        var cards = new List<Control>();
+        for (int i = 0; i < seeds.Length; i++)
+        {
+            var card = seeds[i].Parent;
+            card.Visible = matches[i];
+            if (matches[i]) cards.Add(card);
+        }
+        for (int i = 0; i < seedFilters.Length; i++) SetFilterSelected(seedFilters[i], i == filter, Theme);
+        noSeeds.Visible = cards.Count == 0;
+        PlotLayout.Arrange(seedShelf, cards, 115, 104, 10, resetScroll: resetScroll);
+        seedShelf.ResumeLayout();
     }
 
     private void BuildGardenPlots(int[] counts)
     {
-        var scroll = shelf.AutoScrollPosition;
+        int scrollY = -shelf.AutoScrollPosition.Y;
         shelf.SuspendLayout();
         shelf.AutoScrollPosition = Point.Empty;
         while (shelf.Controls.Count != 0) shelf.Controls[0].Dispose();
         previews.Clear();
+        displayButtons.Clear();
         plotted = counts;
-        var scale = Math.Max(1, DesktopNative.GetDpiForWindow(Handle)) / 96f;
-        var position = 0;
+        var scale = PlotLayout.DpiScale(this);
         for (int group = 0; group < ornamentals.Length; group++)
         {
             var species = ornamentals[group];
             for (int i = 0; i < counts[group]; i++)
             {
-                var card = new SpacePlot(Theme) { Bounds = PlotLayout.Cell(scale, position++) };
+                var card = new SpacePlot(Theme) { Size = PlotLayout.Bounds(scale, 0, 0, 236, PlotLayout.RowHeight).Size };
                 shelf.Controls.Add(card);
-                AddLabel(card, PlotLayout.Bounds(scale, 13, 5, 144, 25), species.Name, nameFont, Theme.Ink).BackColor = Color.Transparent;
-                AddLabel(card, PlotLayout.Bounds(scale, 13, 165, 144, 30), (i + 1) + " 号地", bodyFont, Theme.Muted).BackColor = Color.Transparent;
-                var remove = MakeQuietButton(card, PlotLayout.Bounds(scale, 164, 6, 49, 23), "铲除", bodyFont);
+                AddLabel(card, PlotLayout.Bounds(scale, 13, 121, 151, 26), species.Name, nameFont, Theme.Ink).BackColor = Color.Transparent;
+                var latin = AddLabel(card, PlotLayout.Bounds(scale, 13, 147, 123, 22), species.ScientificName, bodyFont, Theme.Muted);
+                latin.BackColor = Color.Transparent;
+                latin.AutoEllipsis = true;
+                latin.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+                var remove = MakeQuietButton(card, PlotLayout.Bounds(scale, 171, 123, 51, 25), "铲除", bodyFont, Theme);
+                remove.Anchor = AnchorStyles.Top | AnchorStyles.Right;
                 remove.AccessibleName = "铲除一株" + species.Name;
                 remove.Click += delegate { uprootGarden(species); };
+                var move = MakeTonalButton(card, PlotLayout.Bounds(scale, 140, 147, 82, 26), "移到桌面", bodyFont, Theme);
+                move.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+                move.AccessibleName = "移到桌面：" + species.Name;
+                move.Click += delegate { FinishDisplayTransfer(state.MoveGardenToDesktop(species, DateTime.UtcNow)); };
+                displayButtons.Add(move);
                 var preview = new GardenPreview(state, artwork, species, gardenBed) {
-                    Bounds = PlotLayout.Bounds(scale, 10, 34, 206, 126), BackColor = Color.Transparent
+                    Bounds = new Rectangle(0, (int)(8 * scale), card.Width, (int)(105 * scale)),
+                    BackColor = Color.Transparent, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
                 };
                 card.Controls.Add(preview);
                 previews.Add(preview);
             }
         }
-        shelf.AutoScrollMinSize = new Size(0, PlotLayout.ScrollHeight(scale, position));
+        ArrangeGardenPlots();
         shelf.ResumeLayout();
-        shelf.AutoScrollPosition = new Point(0, -scroll.Y);
+        shelf.AutoScrollPosition = new Point(0, scrollY);
+    }
+
+    private void FinishDisplayTransfer(bool saved)
+    {
+        if (!saved)
+        {
+            MessageBox.Show(this, state.Active != null ? "请先腾出桌面盆位。" : "植物未移到桌面，请重试。",
+                "移到桌面", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        if (DisplayChanged != null) DisplayChanged();
+        else RefreshGarden();
+    }
+
+    private void ArrangeGardenPlots()
+    {
+        PlotLayout.Arrange(shelf, previews.Select(preview => preview.Parent).ToArray(),
+            PlotLayout.RowPitch, PlotLayout.RowHeight, windRows: true);
     }
 
     internal void ShowHarvest(List<HarvestPick> picks)
@@ -322,12 +528,6 @@ internal sealed class GardenWindow : Form
             if (preview.Visible && viewport.IntersectsWith(preview.Parent.Bounds)) preview.Invalidate();
     }
 
-    private void AddPicture(Control parent, Image image, Rectangle bounds)
-    {
-        pictures.Add(image);
-        parent.Controls.Add(new PictureBox { Bounds = bounds, Image = image, SizeMode = PictureBoxSizeMode.Zoom });
-    }
-
     internal static Label AddLabel(Control parent, Rectangle bounds, string text, Font font, Color color,
         ContentAlignment alignment = ContentAlignment.MiddleLeft)
     {
@@ -338,15 +538,30 @@ internal sealed class GardenWindow : Form
 
     internal static Button MakeButton(Control parent, Rectangle bounds, string text, Font font, GrowingSpaceStyle theme = null)
     {
-        var button = new Button { Bounds = bounds, Text = text, Font = font, BackColor = theme == null ? Green : theme.Action,
-                                  ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+        Button button = theme == null ? new Button() : new SpaceButton();
+        button.Bounds = bounds;
+        button.Text = text;
+        button.Font = font;
+        button.BackColor = theme == null ? Green : theme.Action;
+        button.ForeColor = Color.White;
+        button.FlatStyle = FlatStyle.Flat;
+        button.Cursor = Cursors.Hand;
         button.UseVisualStyleBackColor = false;
         button.FlatAppearance.BorderSize = 0;
         parent.Controls.Add(button);
         return button;
     }
 
-    private static Button MakeTonalButton(Control parent, Rectangle bounds, string text, Font font, GrowingSpaceStyle theme)
+    internal static void SetFilterSelected(Button button, bool selected, GrowingSpaceStyle theme)
+    {
+        button.BackColor = selected ? theme.Ink : theme.Surface;
+        button.ForeColor = selected ? Color.White : theme.Muted;
+        button.FlatAppearance.BorderSize = selected ? 0 : 1;
+        button.FlatAppearance.BorderColor = theme.Edge;
+        button.AccessibleDescription = selected ? "当前分类" : null;
+    }
+
+    internal static Button MakeTonalButton(Control parent, Rectangle bounds, string text, Font font, GrowingSpaceStyle theme)
     {
         var button = MakeButton(parent, bounds, text, font, theme);
         button.BackColor = theme.Edge;
@@ -354,11 +569,12 @@ internal sealed class GardenWindow : Form
         return button;
     }
 
-    internal static Button MakeQuietButton(Control parent, Rectangle bounds, string text, Font font)
+    internal static Button MakeQuietButton(Control parent, Rectangle bounds, string text, Font font, GrowingSpaceStyle theme)
     {
-        var button = MakeButton(parent, bounds, text, font);
-        button.BackColor = Color.FromArgb(242, 231, 218);
-        button.ForeColor = Color.FromArgb(113, 68, 46);
+        var button = MakeButton(parent, bounds, text, font, theme);
+        button.BackColor = theme.Surface;
+        button.ForeColor = theme.Muted;
+        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(245, 228, 216);
         return button;
     }
 
@@ -379,11 +595,9 @@ internal sealed class GardenWindow : Form
         timer.Dispose();
         motionTimer.Dispose();
         settingsMenu.Dispose();
-        cropArt.Dispose();
-        fruitArt.Dispose();
         gardenBed.Dispose();
-        foreach (var picture in pictures) picture.Dispose();
         titleFont.Dispose();
+        sectionFont.Dispose();
         nameFont.Dispose();
         bodyFont.Dispose();
     }
@@ -413,10 +627,10 @@ internal sealed class GardenWindow : Form
             e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
             e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            var soil = new RectangleF(ClientSize.Width * .07f, ClientSize.Height * .64f, ClientSize.Width * .86f, ClientSize.Height * .34f);
+            var soil = new RectangleF(ClientSize.Width * .13f, ClientSize.Height * .63f, ClientSize.Width * .74f, ClientSize.Height * .34f);
             e.Graphics.DrawImage(bed, soil);
-            var area = new RectangleF(ClientSize.Width * .16f, 4, ClientSize.Width * .68f, ClientSize.Height * .82f);
-            artwork.Draw(e.Graphics, species, species.FinalStage, area, state.MotionEnabled);
+            var area = new RectangleF(ClientSize.Width * .16f, 0, ClientSize.Width * .68f, soil.Top + soil.Height * .36f);
+            artwork.DrawInGround(e.Graphics, species, area, state.MotionEnabled);
         }
     }
 }

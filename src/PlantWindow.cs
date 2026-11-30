@@ -14,15 +14,22 @@ internal sealed class PlantWindow : Form
     private static readonly Rectangle WaterButton = new Rectangle(43, 235, 74, 31);
     private static readonly Rectangle ChooseButton = new Rectangle(43, 235, 152, 31);
     private static readonly Rectangle PlantArea = new Rectangle(29, 6, 180, 217);
+    private static readonly Rectangle DisplayPlantArea = new Rectangle(29, 6, 180, 204);
+    private static readonly Rectangle DisplayCropArea = new Rectangle(18, 49, 202, 161);
+    private static readonly Rectangle DisplayWaterButton = new Rectangle(42, 238, 43, 27);
+    private static readonly Rectangle DisplayCollectButton = new Rectangle(90, 238, 67, 27);
+    private static readonly Rectangle DisplayReturnButton = new Rectangle(162, 238, 67, 27);
     private static readonly Color Ink = Color.FromArgb(55, 72, 62);
     private static readonly Color Green = Color.FromArgb(34, 81, 63);
     private readonly PlantState state;
     private readonly PlantArtwork artwork = new PlantArtwork();
+    private readonly FruitPileArtwork fruitArt = new FruitPileArtwork();
+    private readonly CropArtwork cropArt;
     private readonly ContextMenuStrip menu = new ContextMenuStrip();
     private readonly NotifyIcon tray;
     private readonly Icon trayIcon;
     private readonly PlantReminders reminders = new PlantReminders();
-    private readonly ToolStripMenuItem toggleItem, progressItem, zoomMenu, waterItem, archiveItem, uprootItem;
+    private readonly ToolStripMenuItem toggleItem, progressItem, zoomMenu, waterItem, archiveItem, uprootItem, collectItem;
     private readonly Timer animationTimer = new Timer { Interval = PlantSway.FrameInterval };
     private readonly Timer refreshTimer = new Timer { Interval = 15000 };
     private readonly Timer orchardTimer = new Timer { Interval = 1000 };
@@ -34,6 +41,8 @@ internal sealed class PlantWindow : Form
     private PlantProgressWindow progressWindow;
     private GardenWindow gardenWindow;
     private bool waterAdded, waterMotion, showFeedback, showingArchive, listeningToDisplay, released;
+    private string displayFeedback;
+    private DateTime displayFeedbackUntil;
     private MouseAction mouseAction;
     private PointF grabbedAt;
     private Point resizeAnchor;
@@ -44,6 +53,7 @@ internal sealed class PlantWindow : Form
     internal PlantWindow(PlantState state)
     {
         this.state = state;
+        cropArt = new CropArtwork(fruitArt);
         zoom = state.Zoom;
         Text = AppEdition.WindowTitle;
         FormBorderStyle = FormBorderStyle.None;
@@ -57,6 +67,8 @@ internal sealed class PlantWindow : Form
         trayIcon = CreateTrayIcon();
         waterItem = new ToolStripMenuItem("浇水", null, delegate { ShowPlant(); WaterPlant(); });
         menu.Items.Add(waterItem);
+        collectItem = new ToolStripMenuItem("领取金币", null, delegate { ShowPlant(); CollectFromDisplay(); });
+        menu.Items.Add(collectItem);
         progressItem = new ToolStripMenuItem("查看生长进度", null, delegate { OpenProgress(); });
         menu.Items.Add(progressItem);
         menu.Items.Add("打开花园", null, delegate { OpenGarden(); });
@@ -99,12 +111,19 @@ internal sealed class PlantWindow : Form
         menu.Items.Add("退出", null, delegate { Close(); });
         menu.Opening += delegate
         {
-            var reading = state.Read(DateTime.UtcNow);
+            var now = DateTime.UtcNow;
+            var reading = state.Read(now);
             var hasPlant = reading.Species != null;
-            waterItem.Enabled = progressItem.Enabled = uprootItem.Enabled = hasPlant;
+            waterItem.Enabled = progressItem.Enabled = hasPlant;
+            uprootItem.Visible = !state.IsDisplaying;
+            uprootItem.Enabled = hasPlant;
+            collectItem.Visible = state.IsDisplaying;
+            collectItem.Text = state.DisplayedPlot == null ? "领取桌面金币" : "采摘桌面熟果";
+            collectItem.Enabled = CanCollectFromDisplay(now);
             archiveItem.Enabled = reading.Mature;
-            archiveItem.Text = reading.Species != null && reading.Species.IsCrop ? "移入果园" : "移入花园";
-            progressItem.Text = hasPlant ? "查看生长进度…  " + reading.StageName + " " + reading.ProgressText : "查看生长进度";
+            archiveItem.Text = state.TransferCaption;
+            progressItem.Text = state.IsDisplaying ? "查看观赏状态" :
+                hasPlant ? "查看生长进度…  " + reading.StageName + " " + reading.ProgressText : "查看生长进度";
             zoomMenu.Text = "调整大小  " + zoom + "%";
             foreach (ToolStripMenuItem item in zoomMenu.DropDownItems) item.Checked = (int)item.Tag == zoom;
             toggleItem.Text = Visible ? "隐藏盆栽" : "显示盆栽";
@@ -135,6 +154,7 @@ internal sealed class PlantWindow : Form
             if (state.AutoHarvestEnabled) Harvest(null, true);
             if (state.PurgeExpired(DateTime.UtcNow) && gardenWindow != null && !gardenWindow.IsDisposed)
                 gardenWindow.RefreshRecycle();
+            if (Visible && state.IsDisplaying && !animationTimer.Enabled) PaintPlant();
         };
     }
 
@@ -198,8 +218,8 @@ internal sealed class PlantWindow : Form
 
         grabbedAt = ToLogical(e.Location);
         var point = Point.Round(grabbedAt);
-        var primary = state.Active == null ? ChooseButton : WaterButton;
-        if (primary.Contains(point)) mouseAction = showingArchive ? MouseAction.Archive : MouseAction.Primary;
+        var button = ButtonAction(point);
+        if (button != MouseAction.None) mouseAction = button;
         else if (ZoomHandle.Contains(point))
         {
             mouseAction = MouseAction.Resize;
@@ -236,7 +256,7 @@ internal sealed class PlantWindow : Form
         }
 
         var point = Point.Round(ToLogical(e.Location));
-        if ((state.Active == null ? ChooseButton : WaterButton).Contains(point)) Cursor = Cursors.Hand;
+        if (ButtonAction(point) != MouseAction.None) Cursor = Cursors.Hand;
         else if (ZoomHandle.Contains(point)) Cursor = Cursors.SizeWE;
         else Cursor = PlantArea.Contains(point) ? Cursors.SizeAll : Cursors.Arrow;
     }
@@ -257,12 +277,27 @@ internal sealed class PlantWindow : Form
         if (action == MouseAction.Move || action == MouseAction.Resize) FinishMove();
         if (action == MouseAction.Resize) PaintPlant();
         var point = Point.Round(ToLogical(e.Location));
-        if (action == MouseAction.Archive && WaterButton.Contains(point)) ArchiveCurrent();
-        if (action == MouseAction.Primary && (state.Active == null ? ChooseButton : WaterButton).Contains(point))
+        if (action != ButtonAction(point)) return;
+        if (action == MouseAction.Archive) ArchiveCurrent();
+        if (action == MouseAction.Collect) CollectFromDisplay();
+        if (action == MouseAction.Primary)
         {
             if (state.Active == null) OpenGarden(0, true);
             else WaterPlant();
         }
+    }
+
+    private MouseAction ButtonAction(Point point)
+    {
+        if (state.IsDisplaying)
+        {
+            if (DisplayWaterButton.Contains(point)) return MouseAction.Primary;
+            if (DisplayReturnButton.Contains(point)) return MouseAction.Archive;
+            if (DisplayCollectButton.Contains(point) && CanCollectFromDisplay(DateTime.UtcNow)) return MouseAction.Collect;
+            return MouseAction.None;
+        }
+        if (!(state.Active == null ? ChooseButton : WaterButton).Contains(point)) return MouseAction.None;
+        return showingArchive ? MouseAction.Archive : MouseAction.Primary;
     }
 
     protected override void OnMouseCaptureChanged(EventArgs e)
@@ -278,7 +313,9 @@ internal sealed class PlantWindow : Form
     private void WaterPlant()
     {
         if (state.Active == null) return;
-        waterAdded = state.Water(DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+        var needsWater = state.Read(now).MoisturePercent < 100;
+        waterAdded = state.Water(now);
         waterMotion = waterAdded && state.MotionEnabled;
         if (waterMotion)
         {
@@ -290,13 +327,49 @@ internal sealed class PlantWindow : Form
                 wateringStyle = style;
             }
         }
-        showFeedback = true;
+        showFeedback = !state.IsDisplaying || waterAdded || !needsWater;
+        if (!showFeedback) SetDisplayFeedback("浇水未保存，请重试。", now);
         watering.Restart();
         PaintPlant();
         if (progressWindow != null && !progressWindow.IsDisposed) progressWindow.RefreshReading();
         if (gardenWindow != null && !gardenWindow.IsDisposed) gardenWindow.RefreshGarden();
         SyncAnimationTimer();
         CheckReminders(DateTime.UtcNow);
+    }
+
+    private bool CanCollectFromDisplay(DateTime now)
+    {
+        if (!state.IsDisplaying) return false;
+        var plot = state.DisplayedPlot;
+        return plot == null ? state.DisplayCoins(now) > 0 && state.Coins < long.MaxValue :
+            plot.Read(now).Ripe > 0 && state.FruitOf(plot.Crop) < long.MaxValue;
+    }
+
+    private void SetDisplayFeedback(string text, DateTime now)
+    {
+        displayFeedback = text;
+        displayFeedbackUntil = now.AddSeconds(4);
+    }
+
+    private void CollectFromDisplay()
+    {
+        var now = DateTime.UtcNow;
+        if (!CanCollectFromDisplay(now)) return;
+        var plot = state.DisplayedPlot;
+        if (plot != null)
+        {
+            var picks = state.Harvest(now, plot, false);
+            SetDisplayFeedback(picks == null ? "采摘未保存，请重试。" : picks.Count == 0 ? "仓库没有足够空间。" :
+                "已入库 " + picks[0].Quantity + " 个" + plot.Crop.Name, now);
+        }
+        else
+        {
+            var coins = state.CollectDisplayCoins(now);
+            SetDisplayFeedback(coins.HasValue ? "已领取 " + coins.Value + " 金币" : "金币未保存，请重试。", now);
+        }
+        if (Visible) PaintPlant();
+        if (gardenWindow != null && !gardenWindow.IsDisposed) gardenWindow.RefreshGarden();
+        if (progressWindow != null && !progressWindow.IsDisposed) progressWindow.RefreshReading();
     }
 
     private void ToggleReminder(bool watering)
@@ -334,8 +407,9 @@ internal sealed class PlantWindow : Form
         if (gardenWindow == null || gardenWindow.IsDisposed)
         {
             gardenWindow = new GardenWindow(state, artwork, ArchiveCurrent, SowNext, ChangeMotion,
-                plot => Harvest(plot, false), SetAutoHarvest, UprootGarden, UprootPlot, RestorePlant) { Location = Location };
+                plot => Harvest(plot, false), SetAutoHarvest, UprootGarden, UprootPlot, RestorePlant, cropArt, fruitArt) { Location = Location };
             gardenWindow.DecorationChanged += delegate { if (Visible) PaintPlant(); };
+            gardenWindow.DisplayChanged += delegate { RefreshAfterTransfer(); if (!Visible) ShowPlant(); };
 #if DESKPLANT_TEST
             gardenWindow.TestChanged += RefreshAfterTransfer;
 #endif
@@ -362,7 +436,7 @@ internal sealed class PlantWindow : Form
 
     private void SyncAnimationTimer()
     {
-        var moving = state.MotionEnabled && state.Active != null;
+        var moving = state.MotionEnabled && state.Active != null && state.DisplayedPlot == null;
         var interval = moving ? PlantSway.FrameInterval : 125;
         if (animationTimer.Interval != interval) animationTimer.Interval = interval;
         animationTimer.Enabled = Visible && (moving || showFeedback);
@@ -405,7 +479,7 @@ internal sealed class PlantWindow : Form
 
     private void UprootDesktop()
     {
-        if (state.Active == null) return;
+        if (state.Active == null || state.IsDisplaying) return;
         if (!state.UprootDesktop(DateTime.UtcNow)) { TransferError(); return; }
         RefreshAfterTransfer();
         OpenGarden(3);
@@ -426,6 +500,11 @@ internal sealed class PlantWindow : Form
     private void RestorePlant(RecycledPlant entry)
     {
         if (entry.IsExpired(DateTime.UtcNow)) { gardenWindow.RefreshRecycle(); return; }
+        if (entry.Location == PlantLocation.Desktop && state.IsDisplaying)
+        {
+            MessageBox.Show(gardenWindow, "请先把桌面上的观赏植物移回。", "恢复到桌面", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
         var exchange = entry.Location == PlantLocation.Desktop && state.Active != null;
         if (exchange && MessageBox.Show(gardenWindow, "将当前桌面盆栽移入回收站，再恢复选中的盆栽？", "恢复到桌面",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
@@ -442,6 +521,7 @@ internal sealed class PlantWindow : Form
     {
         if (progressWindow != null && !progressWindow.IsDisposed) progressWindow.Close();
         showFeedback = waterMotion = false;
+        displayFeedback = null;
         if (Visible) PaintPlant();
         SyncAnimationTimer();
         if (gardenWindow != null && !gardenWindow.IsDisposed) gardenWindow.RefreshGarden();
@@ -566,8 +646,10 @@ internal sealed class PlantWindow : Form
             surface = new LayeredSurface(size.Width, size.Height);
         }
 
-        var reading = state.Read(DateTime.UtcNow);
-        showingArchive = reading.Mature;
+        var now = DateTime.UtcNow;
+        var reading = state.Read(now);
+        var plot = state.DisplayedPlot;
+        showingArchive = reading.Mature && !state.IsDisplaying;
         using (var graphics = surface.Draw())
         {
             graphics.Clear(Color.Transparent);
@@ -579,10 +661,12 @@ internal sealed class PlantWindow : Form
 
             if (reading.Species != null)
             {
-                DrawPlant(graphics, reading);
-                DrawControls(graphics, reading);
+                DrawPlant(graphics, reading, now);
+                if (state.IsDisplaying) DrawDisplayControls(graphics, reading, now);
+                else DrawControls(graphics, reading);
                 if (showFeedback && waterMotion)
-                    wateringEffect.Draw(graphics, artwork.SoilPosition(reading.Species, PlantArea), watering.ElapsedMilliseconds);
+                    wateringEffect.Draw(graphics, plot == null ? artwork.SoilPosition(reading.Species, state.IsDisplaying ? DisplayPlantArea : PlantArea) :
+                        CropArtwork.PlotSoilPosition(DisplayCropArea), watering.ElapsedMilliseconds);
             }
             else
             {
@@ -593,21 +677,60 @@ internal sealed class PlantWindow : Form
             DrawZoomHandle(graphics);
 #if DESKPLANT_TEST
             var badge = new RectangleF(205, 238, 30, 22);
-            RoundedFill(graphics, badge, 9, Color.FromArgb(240, 229, 213));
-            CenteredText(graphics, "测试", badge, 10, Ink, FontStyle.Bold);
+            if (!state.IsDisplaying)
+            {
+                RoundedFill(graphics, badge, 9, Color.FromArgb(240, 229, 213));
+                CenteredText(graphics, "测试", badge, 10, Ink, FontStyle.Bold);
+            }
 #endif
         }
         surface.Present(Handle, Location);
     }
 
-    private void DrawPlant(Graphics graphics, PlantReading reading)
+    private void DrawPlant(Graphics graphics, PlantReading reading, DateTime now)
     {
+        var plot = state.DisplayedPlot;
+        if (plot != null)
+        {
+            var fruits = plot.Read(now);
+            cropArt.DrawPlot(graphics, plot.Crop, DisplayCropArea, fruits, fruits, -1);
+            return;
+        }
+        int offset = state.IsDisplaying ? -13 : 0;
         using (var shadow = new SolidBrush(Color.FromArgb(34, 21, 29, 22)))
-            graphics.FillEllipse(shadow, 66, 209, 105, 11);
+            graphics.FillEllipse(shadow, 66, 209 + offset, 105, 11);
         using (var shadow = new SolidBrush(Color.FromArgb(25, 21, 29, 22)))
-            graphics.FillEllipse(shadow, 77, 212, 85, 6);
+            graphics.FillEllipse(shadow, 77, 212 + offset, 85, 6);
 
-        artwork.Draw(graphics, reading.Species, reading.Stage, PlantArea, state.MotionEnabled, state.Equipped(DecorationKind.Pot));
+        artwork.Draw(graphics, reading.Species, reading.Stage, state.IsDisplaying ? DisplayPlantArea : PlantArea,
+            state.MotionEnabled, state.Equipped(DecorationKind.Pot));
+    }
+
+    private void DrawDisplayControls(Graphics graphics, PlantReading reading, DateTime now)
+    {
+        RoundedFill(graphics, new RectangleF(36, 216, 197, 57), 15, Color.FromArgb(49, 24, 32, 25));
+        RoundedFill(graphics, new RectangleF(36, 214, 197, 57), 15, Color.FromArgb(254, 249, 242));
+        var plot = state.DisplayedPlot;
+        var fruits = plot == null ? default(FruitSchedule) : plot.Read(now);
+        int coins = state.DisplayCoins(now);
+        string care;
+        if (plot != null)
+        {
+            care = "熟果 " + fruits.Ripe + "/" + plot.Crop.FruitCapacity;
+            if (fruits.Ripe == 0)
+                care = "结果 " + TimeSpan.FromSeconds(Math.Ceiling((fruits.NextAt - now).TotalSeconds)).ToString(@"mm\:ss");
+        }
+        else care = coins > 0 ? "可领取 " + coins + " 金币" : reading.Moisture < PlantState.DryMoisture ? "产币暂停" : "正在产币";
+        string status = displayFeedback != null && now < displayFeedbackUntil ? displayFeedback :
+            "水分 " + reading.MoisturePercent + "%  ·  " + care;
+        CenteredText(graphics, status, new RectangleF(40, 216, 190, 19), 10.5f, Ink, FontStyle.Regular);
+        var enabled = CanCollectFromDisplay(now);
+        RoundedFill(graphics, DisplayWaterButton, 10, Green);
+        RoundedFill(graphics, DisplayCollectButton, 10, enabled ? Color.FromArgb(112, 77, 39) : Color.FromArgb(234, 230, 220));
+        RoundedFill(graphics, DisplayReturnButton, 10, Color.FromArgb(228, 238, 223));
+        CenteredText(graphics, showFeedback && waterAdded ? "已浇水" : "浇水", DisplayWaterButton, 10.5f, Color.White, FontStyle.Bold);
+        CenteredText(graphics, plot == null ? "领金币" : "采摘", DisplayCollectButton, 11, enabled ? Color.White : Ink, FontStyle.Bold);
+        CenteredText(graphics, state.TransferCaption, DisplayReturnButton, 11, Green, FontStyle.Bold);
     }
 
     private void DrawControls(Graphics graphics, PlantReading reading)
@@ -711,13 +834,15 @@ internal sealed class PlantWindow : Form
             menu.Dispose();
             if (trayIcon != null) trayIcon.Dispose();
             artwork.Dispose();
+            cropArt.Dispose();
+            fruitArt.Dispose();
             if (wateringEffect != null) wateringEffect.Dispose();
             if (surface != null) surface.Dispose();
         }
         base.Dispose(disposing);
     }
 
-    private enum MouseAction { None, Move, Resize, Primary, Archive }
+    private enum MouseAction { None, Move, Resize, Primary, Archive, Collect }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RectangleFromWindows

@@ -37,14 +37,26 @@ $resources = @(
     "/resource:$(Join-Path $assets 'shop\mint.png'),DeskPlant.Shop.Mint"
     "/resource:$(Join-Path $assets 'fruit-plants\layers.json'),DeskPlant.Crop.Layers"
     "/resource:$(Join-Path $assets 'fruit-plants\warehouse-fruit-atlas.png'),DeskPlant.WarehouseFruit"
-    "/resource:$(Join-Path $assets 'spaces\garden.jpg'),DeskPlant.Space.Garden"
+    "/resource:$(Join-Path $assets 'fruit-plants\warehouse-harvest-atlas.png'),DeskPlant.WarehouseHarvest"
+    "/resource:$(Join-Path $assets 'spaces\garden-banner-ai.jpg'),DeskPlant.Space.Garden"
     "/resource:$(Join-Path $assets 'spaces\orchard.jpg'),DeskPlant.Space.Orchard"
     "/resource:$(Join-Path $assets 'spaces\warehouse.jpg'),DeskPlant.Space.Warehouse"
+    "/resource:$(Join-Path $assets 'spaces\garden-still.jpg'),DeskPlant.Space.GardenStill"
+    "/resource:$(Join-Path $assets 'spaces\orchard-still.jpg'),DeskPlant.Space.OrchardStill"
+    "/resource:$(Join-Path $assets 'spaces\warehouse-still.jpg'),DeskPlant.Space.WarehouseStill"
+    "/resource:$(Join-Path $assets 'spaces\garden-rows.jpg'),DeskPlant.Space.GardenRows"
+    "/resource:$(Join-Path $assets 'spaces\orchard-rows.jpg'),DeskPlant.Space.OrchardRows"
+    "/resource:$(Join-Path $assets 'spaces\warehouse-rows.jpg'),DeskPlant.Space.WarehouseRows"
     "/resource:$(Join-Path $assets 'spaces\garden-bed.png'),DeskPlant.Space.GardenBed"
     "/resource:$(Join-Path $assets 'spaces\orchard-bed.png'),DeskPlant.Space.OrchardBed"
 )
-foreach ($crop in @('passion-fruit','pineapple','blueberry','strawberry','kumquat','cherry-tomato')) {
-    $resources += "/resource:$(Join-Path $assets ('fruit-plants\' + $crop + '-stages.png')),DeskPlant.Crop.$crop.Stages"
+foreach ($sheet in Get-ChildItem -LiteralPath (Join-Path $assets 'ornamentals') -File -Filter '*-stages.png') {
+    $id = $sheet.BaseName -replace '-stages$',''
+    $resources += "/resource:$($sheet.FullName),DeskPlant.Ornamental.$id.Stages"
+}
+foreach ($sheet in Get-ChildItem -LiteralPath (Join-Path $assets 'fruit-plants') -File -Filter '*-stages.png') {
+    $crop = $sheet.BaseName -replace '-stages$',''
+    $resources += "/resource:$($sheet.FullName),DeskPlant.Crop.$crop.Stages"
     $resources += "/resource:$(Join-Path $assets ('fruit-plants\' + $crop + '-parts.png')),DeskPlant.Crop.$crop.Parts"
 }
 $manifest = Join-Path $source 'DeskPlant.manifest'
