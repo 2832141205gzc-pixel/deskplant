@@ -208,7 +208,7 @@ export function DownloadSection() {
                 </a>
               </div>
               <p className="font-tabular mt-2.5 text-center text-xs text-[#6C7C73]">
-                在线阅读将在新标签页打开 PDF（{SITE_CONFIG.guidePdfUrl}）
+                PDF 约 1.7 MB · 在线阅读将在新标签页打开
               </p>
             </div>
           </div>

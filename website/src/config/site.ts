@@ -1,5 +1,5 @@
 export const APP_DOWNLOAD_URL = './downloads/DeskPlant.exe'
-export const GUIDE_PDF_URL = './downloads/园丁指南.pdf'
+export const GUIDE_PDF_URL = './downloads/园丁指南.pdf?v=web-2'
 export const CONTACT_EMAIL = '3667825990@qq.com'
 
 export const SITE_CONFIG = {
