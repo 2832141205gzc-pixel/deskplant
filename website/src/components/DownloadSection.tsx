@@ -83,7 +83,7 @@ export function DownloadSection() {
                 </li>
                 <li className="flex items-center gap-2.5">
                   <WifiOff className="h-4 w-4 shrink-0 text-[#C66547]" aria-hidden="true" />
-                  <span>兼容 Windows 10 / 11，支持随站直链获取程序文件</span>
+                  <span>国内下载由腾讯云 CNB 提供，访客无需登录</span>
                 </li>
               </ul>
             </div>
@@ -96,6 +96,11 @@ export function DownloadSection() {
                 <Download className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
                 <span>下载 DeskPlant.exe</span>
               </FileDownloadLink>
+              <p className="mt-2.5 text-center text-xs text-[#54645B]">
+                <FileDownloadLink kind="app" backup className="underline underline-offset-4">
+                  Windows 版备用下载
+                </FileDownloadLink>
+              </p>
             </div>
           </div>
 
@@ -204,7 +209,10 @@ export function DownloadSection() {
                 </FileDownloadLink>
               </div>
               <p className="font-tabular mt-2.5 text-center text-xs text-[#6C7C73]">
-                PDF 约 1.7 MB · 在线阅读将在新标签页打开
+                PDF 约 1.7 MB ·{' '}
+                <FileDownloadLink kind="guide" backup className="underline underline-offset-4">
+                  园丁指南备用下载
+                </FileDownloadLink>
               </p>
             </div>
           </div>

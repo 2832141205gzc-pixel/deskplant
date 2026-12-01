@@ -3,8 +3,18 @@ import { SITE_CONFIG } from '@/config/site'
 import { downloadFile, type FileMetadata } from '@/downloadFile'
 
 const files = {
-  app: { href: SITE_CONFIG.appDownloadUrl, name: SITE_CONFIG.appFileName, type: 'application/octet-stream' },
-  guide: { href: SITE_CONFIG.guidePdfUrl, name: SITE_CONFIG.guideFileName, type: 'application/pdf' },
+  app: {
+    href: SITE_CONFIG.appDownloadUrl,
+    domesticHref: SITE_CONFIG.appDomesticDownloadUrl,
+    name: SITE_CONFIG.appFileName,
+    type: 'application/octet-stream',
+  },
+  guide: {
+    href: SITE_CONFIG.guidePdfUrl,
+    domesticHref: SITE_CONFIG.guideDomesticDownloadUrl,
+    name: SITE_CONFIG.guideFileName,
+    type: 'application/pdf',
+  },
 }
 type FileKind = keyof typeof files
 declare const __DESKPLANT_DOWNLOADS__: Partial<Record<string, FileMetadata>>
@@ -88,7 +98,9 @@ export function FileDownloadProvider({ children }: { children: ReactNode }) {
   )
 }
 
-export function FileDownloadLink({ kind, children, className }: { kind: FileKind; children: ReactNode; className: string }) {
+export function FileDownloadLink({
+  kind, backup = false, children, className,
+}: { kind: FileKind; backup?: boolean; children: ReactNode; className: string }) {
   const start = useContext(StartDownload)
   const file = files[kind]
 
@@ -100,5 +112,14 @@ export function FileDownloadLink({ kind, children, className }: { kind: FileKind
     start(kind, metadata)
   }
 
-  return <a href={file.href} download={file.name} onClick={handleClick} className={className}>{children}</a>
+  return (
+    <a
+      href={backup ? file.href : file.domesticHref}
+      download={backup ? file.name : undefined}
+      onClick={backup ? handleClick : undefined}
+      className={className}
+    >
+      {children}
+    </a>
+  )
 }
