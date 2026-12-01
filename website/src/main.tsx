@@ -1,10 +1,13 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
+import { FileDownloadProvider } from './components/FileDownload'
 import './index.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <FileDownloadProvider>
+      <App />
+    </FileDownloadProvider>
   </React.StrictMode>,
 )

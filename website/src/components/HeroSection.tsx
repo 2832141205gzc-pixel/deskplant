@@ -10,6 +10,7 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { SITE_CONFIG } from '@/config/site'
+import { FileDownloadLink } from './FileDownload'
 import heroWindowDesk from '@/assets/hero-window-desk.webp'
 import spriteJade from '@/assets/sprite-jade.png'
 import spriteBlueberry from '@/assets/sprite-blueberry.png'
@@ -52,14 +53,13 @@ export function HeroSection({
 
             {/* Three Entry Actions */}
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-              <a
-                href={SITE_CONFIG.appDownloadUrl}
-                download={SITE_CONFIG.appFileName}
+              <FileDownloadLink
+                kind="app"
                 className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#1E3F32] px-6 py-3 text-[15px] font-semibold text-[#FCF9F2] shadow-[0_8px_20px_-8px_rgba(30,63,50,0.45)] transition-colors hover:bg-[#295342]"
               >
                 <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>下载 Windows 版</span>
-              </a>
+              </FileDownloadLink>
 
               <button
                 type="button"

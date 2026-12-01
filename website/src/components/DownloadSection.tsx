@@ -9,6 +9,7 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { SITE_CONFIG } from '@/config/site'
+import { FileDownloadLink } from './FileDownload'
 import spriteJade from '@/assets/sprite-jade.png'
 import { DeskPlantMark } from './BotanicalIllustrations'
 
@@ -88,17 +89,13 @@ export function DownloadSection() {
             </div>
 
             <div className="mt-7 pt-2">
-              <a
-                href={SITE_CONFIG.appDownloadUrl}
-                download={SITE_CONFIG.appFileName}
+              <FileDownloadLink
+                kind="app"
                 className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#1E3F32] px-6 py-3.5 text-[15px] font-semibold text-[#FCF9F2] shadow-[0_10px_24px_-12px_rgba(30,63,50,0.6)] transition-colors hover:bg-[#295342]"
               >
                 <Download className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
                 <span>下载 DeskPlant.exe</span>
-              </a>
-              <p className="font-tabular mt-2.5 text-center text-xs text-[#6C7C73]">
-                文件地址：{SITE_CONFIG.appDownloadUrl}
-              </p>
+              </FileDownloadLink>
             </div>
           </div>
 
@@ -198,14 +195,13 @@ export function DownloadSection() {
                   <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
                 </a>
 
-                <a
-                  href={SITE_CONFIG.guidePdfUrl}
-                  download={SITE_CONFIG.guideFileName}
+                <FileDownloadLink
+                  kind="guide"
                   className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-[#C66547] px-5 py-3 text-[15px] font-semibold text-[#FCF9F2] shadow-[0_8px_20px_-10px_rgba(198,101,71,0.55)] transition-colors hover:bg-[#AD5236]"
                 >
                   <Download className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
                   <span>下载 PDF</span>
-                </a>
+                </FileDownloadLink>
               </div>
               <p className="font-tabular mt-2.5 text-center text-xs text-[#6C7C73]">
                 PDF 约 1.7 MB · 在线阅读将在新标签页打开

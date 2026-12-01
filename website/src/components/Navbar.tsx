@@ -1,6 +1,6 @@
 import React from 'react'
 import { Download } from 'lucide-react'
-import { SITE_CONFIG } from '@/config/site'
+import { FileDownloadLink } from './FileDownload'
 import { DeskPlantMark } from './BotanicalIllustrations'
 
 export function Navbar({
@@ -74,9 +74,8 @@ export function Navbar({
           >
             先试玩
           </button>
-          <a
-            href={SITE_CONFIG.appDownloadUrl}
-            download={SITE_CONFIG.appFileName}
+          <FileDownloadLink
+            kind="app"
             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1E3F32] px-4 py-2 text-xs font-medium text-[#FCF9F2] shadow-sm transition-colors hover:bg-[#295342] sm:px-4.5 sm:text-sm"
           >
             <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -84,7 +83,7 @@ export function Navbar({
               <span className="hidden sm:inline">下载 Windows 版</span>
               <span className="sm:hidden">下载应用</span>
             </span>
-          </a>
+          </FileDownloadLink>
         </div>
       </div>
     </header>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { ArrowUp, BookOpen, Check, Copy, Download, Mail } from 'lucide-react'
 import { SITE_CONFIG } from '@/config/site'
+import { FileDownloadLink } from './FileDownload'
 import { DeskPlantMark } from './BotanicalIllustrations'
 
 export function Footer({
@@ -79,14 +80,13 @@ export function Footer({
             </p>
             <ul className="mt-3 space-y-2.5 text-sm">
               <li>
-                <a
-                  href={SITE_CONFIG.appDownloadUrl}
-                  download={SITE_CONFIG.appFileName}
+                <FileDownloadLink
+                  kind="app"
                   className="inline-flex items-center gap-2 text-[#EBF2EC] transition-colors hover:text-[#F4B9A3]"
                 >
                   <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>下载 DeskPlant.exe</span>
-                </a>
+                </FileDownloadLink>
               </li>
               <li>
                 <a
@@ -100,14 +100,13 @@ export function Footer({
                 </a>
               </li>
               <li>
-                <a
-                  href={SITE_CONFIG.guidePdfUrl}
-                  download={SITE_CONFIG.guideFileName}
+                <FileDownloadLink
+                  kind="guide"
                   className="inline-flex items-center gap-2 text-[#CAD9CF] transition-colors hover:text-[#FCF9F2]"
                 >
                   <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>下载园丁指南.pdf</span>
-                </a>
+                </FileDownloadLink>
               </li>
             </ul>
           </div>

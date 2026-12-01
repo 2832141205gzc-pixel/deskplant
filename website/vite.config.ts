@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import fs from 'node:fs'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 
 import siteConfiguration from './.figma/make/site.json'
 
@@ -11,8 +12,17 @@ import siteConfiguration from './.figma/make/site.json'
 export default defineConfig(({ mode }) => {
   // .figma/make/deploy-preview passes `--mode development` for cached-preview builds.
   const emitSourcemaps = mode === 'development'
+  const downloads = Object.fromEntries(
+    ['DeskPlant.exe', '园丁指南.pdf'].flatMap(filename => {
+      const file = path.resolve(__dirname, 'public', 'downloads', filename)
+      if (!fs.existsSync(file)) return []
+      const bytes = fs.readFileSync(file)
+      return [[filename, { size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }]]
+    }),
+  )
 
   return {
+    define: { __DESKPLANT_DOWNLOADS__: JSON.stringify(downloads) },
     base: process.env.FIGMA_PUBLIC_URL ? `${process.env.FIGMA_PUBLIC_URL}/` : './',
     build: {
       sourcemap: emitSourcemaps ? 'inline' : false,
