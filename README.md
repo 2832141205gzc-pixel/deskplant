@@ -1,6 +1,16 @@
 # DeskPlant 桌面盆栽
 
-从 [最新发行版](https://github.com/2832141205gzc-pixel/deskplant/releases/latest) 下载 `DeskPlant.exe`，双击即可种第一盆植物。也可以下载附带《园丁指南》的 `DeskPlant-Windows.zip`。支持 Windows 10（1607 或更新）和 Windows 11。盆栽第一次出现在主屏幕右下方。
+在 Windows 桌面养一盆植物：浇水、看它长大，也可以把成熟的盆栽收进花园，做成分享卡。
+
+**[下载 Windows 版（ZIP，含《园丁指南》）](https://github.com/2832141205gzc-pixel/deskplant/releases/latest/download/DeskPlant-Windows.zip)**
+
+下载后解压，双击 `DeskPlant.exe`。第一盆植物会出现在主屏幕右下角。支持 Windows 10（1607 或更新）和 Windows 11。
+
+只想下载程序？[下载单文件版 EXE](https://github.com/2832141205gzc-pixel/deskplant/releases/latest/download/DeskPlant.exe) · [查看最新版本与全部附件](https://github.com/2832141205gzc-pixel/deskplant/releases/latest)
+
+![DeskPlant Windows 实机截图：左侧编辑盆栽分享卡，右侧预览蓝莓的生长阶段](docs/deskplant-app.webp)
+
+*Windows 实机截图：在「盆栽相册」里制作蓝莓分享卡。*
 
 网页版分享卡可以选玉树或蓝莓示例，也可以导入本机的 `%LOCALAPPDATA%\DeskPlant\state.txt`，从自己养成的植物里选一盆。填写昵称和种植感想后，可切换奶油纸或深松绿样式，下载 1200 × 900 PNG。[打开分享卡生成器](https://2832141205gzc-pixel.github.io/deskplant/#share-card)
 
