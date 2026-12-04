@@ -7,6 +7,7 @@ export const SITE_CONFIG = {
   appName: 'DeskPlant',
   appDownloadUrl: APP_DOWNLOAD_URL,
   appFileName: 'DeskPlant.exe',
+  downloadStatsUrl: 'https://deskplant-download-stats.modest-phosphorus.workers.dev',
   appDomesticDownloadUrl: domesticRelease + 'DeskPlant.exe',
   guidePdfUrl: GUIDE_PDF_URL,
   guideFileName: '园丁指南.pdf',

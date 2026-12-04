@@ -1,6 +1,7 @@
 import { createContext, useContext, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { SITE_CONFIG } from '@/config/site'
 import { downloadFile, type FileMetadata } from '@/downloadFile'
+import { recordDownload } from '@/downloadStats'
 
 const files = {
   app: {
@@ -36,6 +37,7 @@ export function FileDownloadProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController()
     active.current = controller
     const file = files[kind]
+    if (kind === 'app') recordDownload('backup-started')
     const initial = { kind, loaded: 0, size: metadata.size, phase: 'loading' } as const
     setStatus(initial)
     try {
@@ -51,6 +53,7 @@ export function FileDownloadProvider({ children }: { children: ReactNode }) {
       link.click()
       link.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+      if (kind === 'app') recordDownload('backup-verified')
       setStatus({ ...initial, loaded: metadata.size, phase: 'saved' })
     } catch {
       if (active.current === controller) setStatus({ ...initial, phase: 'failed' })
@@ -88,7 +91,13 @@ export function FileDownloadProvider({ children }: { children: ReactNode }) {
             <progress aria-label="文件下载进度" value={status.loaded} max={status.size} className="mt-2 block w-full accent-[#1E3F32]" />
           )}
           {status.phase === 'failed' && (
-            <a className="mt-2 inline-block underline underline-offset-4" href={files[status.kind].href} download={files[status.kind].name}>
+            <a
+              className="mt-2 inline-block underline underline-offset-4"
+              href={files[status.kind].href}
+              download={files[status.kind].name}
+              onClick={() => { if (status.kind === 'app') recordDownload('backup-started') }}
+              onAuxClick={event => { if (event.button === 1 && status.kind === 'app') recordDownload('backup-started') }}
+            >
               普通下载
             </a>
           )}
@@ -105,18 +114,24 @@ export function FileDownloadLink({
   const file = files[kind]
 
   function handleClick(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return
+    if (event.defaultPrevented || event.button > 1) return
     const metadata = __DESKPLANT_DOWNLOADS__[file.name]
-    if (!start || !metadata || !crypto.subtle || !AbortSignal.any || !AbortSignal.timeout) return
-    event.preventDefault()
-    start(kind, metadata)
+    const regularClick = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
+    const canVerifyDownload = crypto.subtle && typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
+    if (backup && regularClick && start && metadata && canVerifyDownload) {
+      event.preventDefault()
+      start(kind, metadata)
+      return
+    }
+    if (kind === 'app') recordDownload(backup ? 'backup-started' : 'cnb-started')
   }
 
   return (
     <a
       href={backup ? file.href : file.domesticHref}
       download={backup ? file.name : undefined}
-      onClick={backup ? handleClick : undefined}
+      onClick={handleClick}
+      onAuxClick={handleClick}
       className={className}
     >
       {children}
